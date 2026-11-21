@@ -112,4 +112,5 @@ The following options might be used to customize the build passing them in the *
 | `OPENDAQ_ENABLE_UNITY_BINDINGS` | Bool | `ON` | Unity translation units for the Python and C binding libraries | Needs `OPENDAQ_ENABLE_BUILD_ACCELERATION` and the matching `OPENDAQ_GENERATE_*_BINDINGS` |
 | `OPENDAQ_ENABLE_UNITY_LIBS` | Bool | `ON` | Unity translation units for library targets (openDAQ turns it on; the opendaq-cmake-utils default is OFF) | Needs `OPENDAQ_ENABLE_BUILD_ACCELERATION` |
 | `OPENDAQ_UNITY_BATCH_SIZE` | Int | `12` | Sources per unity translation unit when a target gives no `BATCH_SIZE` | - |
+| `OPENDAQ_THIN_ARCHIVES` | Bool | `OFF` | Create static libraries as thin archives, which reference the object files in the build tree instead of copying them. Saves disk space.<br>Such a build can't be installed or packaged: `cmake --install` and `cpack` stop with an error | Not applied with MSVC, on Apple platforms or when `ar` can't create thin archives. |
 | `OPENDAQ_FORCE_LLD_LINKER` | Bool | `OFF` | Force the use of the fast LLVM LLD linker | - |

@@ -116,6 +116,37 @@ if (OPENDAQ_ENABLE_ERROR_GUARD)
     add_compile_definitions(OPENDAQ_ENABLE_ERROR_GUARD)
 endif()
 
+option(OPENDAQ_THIN_ARCHIVES "Create static libraries as thin archives that reference the object files in the build tree instead of copying them. Such archives must not be installed or shipped." OFF)
+
+if (OPENDAQ_THIN_ARCHIVES AND NOT (MSVC OR APPLE))
+    set(thin_check_dir "${CMAKE_BINARY_DIR}/CMakeFiles/thin_archive_check")
+    set(thin_check_magic "")
+    file(REMOVE "${thin_check_dir}/check.a")
+    file(WRITE "${thin_check_dir}/member" "")
+    execute_process(COMMAND "${CMAKE_AR}" qc --thin check.a member
+                    WORKING_DIRECTORY "${thin_check_dir}"
+                    RESULT_VARIABLE thin_check_result
+                    OUTPUT_QUIET ERROR_QUIET
+    )
+    if (thin_check_result EQUAL 0 AND EXISTS "${thin_check_dir}/check.a")
+        file(READ "${thin_check_dir}/check.a" thin_check_magic LIMIT 7)
+    endif()
+
+    if (thin_check_magic MATCHES "^!<thin>")
+        foreach (lang IN ITEMS C CXX)
+            set(CMAKE_${lang}_ARCHIVE_CREATE "<CMAKE_AR> qc --thin <TARGET> <LINK_FLAGS> <OBJECTS>")
+            set(CMAKE_${lang}_ARCHIVE_APPEND "<CMAKE_AR> q --thin <TARGET> <LINK_FLAGS> <OBJECTS>")
+        endforeach()
+
+        # Install rules run in declaration order, so this has to come before any add_subdirectory that installs files
+        install(CODE [[message(FATAL_ERROR "This build uses thin static archives, which can't be installed or packaged. Configure with -DOPENDAQ_THIN_ARCHIVES=OFF and rebuild.")]]
+                ALL_COMPONENTS
+        )
+    else()
+        message(STATUS "${CMAKE_AR} can't create thin archives, building normal static libraries")
+    endif()
+endif()
+
 # Dependent options
 cmake_dependent_option(OPENDAQ_ENABLE_TEST_UTILS "Enable testing utils library" ON "NOT OPENDAQ_ENABLE_TESTS" ON)
 cmake_dependent_option(OPENDAQ_ENABLE_DELPHI_BINDINGS_TESTS "Enable delphi bindings tests" ON "OPENDAQ_GENERATE_DELPHI_BINDINGS;OPENDAQ_ENABLE_TESTS" OFF)
