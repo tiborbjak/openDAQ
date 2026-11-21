@@ -72,6 +72,8 @@ else()
 endif()
 
 set(OPENDAQ_ENABLE_UNITY_LIBS ON CACHE BOOL "Unity builds for libraries")
+# A changed shared library is loaded at run time, so the executables and modules linking it need no relink.
+set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
 opendaq_setup_common_build_options()
 opendaq_setup_project_specific_build_options(${SDK_OPTION_PREFIX})
 
