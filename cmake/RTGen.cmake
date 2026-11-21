@@ -92,10 +92,17 @@ function(_rtgen_interface LANGUAGES FILENAME OUTFILES_VAR)
         set(ARGN ${LANGUAGES})
     endif()
 
+    get_filename_component(RTGEN_TEMPLATES_DIR "${RTGEN}" DIRECTORY)
+    set(RTGEN_TEMPLATES)
+
     foreach(LANG ${ARGN})
         set(RTGEN_OPTIONS ${RTGEN_OPTIONS_GLOBAL})
 
         string(TOLOWER "${LANG}" LOWERCASE_LANG)
+
+        file(GLOB _LANG_TEMPLATES "${RTGEN_TEMPLATES_DIR}/Templates/${LOWERCASE_LANG}.template"
+                                  "${RTGEN_TEMPLATES_DIR}/Templates/${LOWERCASE_LANG}.*.template")
+        list(APPEND RTGEN_TEMPLATES ${_LANG_TEMPLATES})
 
         if(LOWERCASE_LANG STREQUAL "cpp")
             # If geneating Cpp add SmartPtr switch
@@ -197,7 +204,7 @@ function(_rtgen_interface LANGUAGES FILENAME OUTFILES_VAR)
         OUTPUT ${${OUTFILES_VAR}}
         COMMAND ${RTGEN_COMMAND}
         MAIN_DEPENDENCY ${FILENAME}
-        DEPENDS ${RTGEN} ${RTGEN_DEPENDENT_SOURCES}
+        DEPENDS ${RTGEN} ${RTGEN_TEMPLATES} ${RTGEN_DEPENDENT_SOURCES}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         COMMENT "${RTGEN_OUTPUT_MESSAGE}"
         #VERBATIM
