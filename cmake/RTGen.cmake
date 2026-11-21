@@ -31,9 +31,15 @@
 #   - Output additional log messages and more extensive error reports.
 #
 # RTGEN_NO_TIMESTAMP
-#   - Date & time in generated files replaced by D-E-B-U-G.
+#   - Date & time in generated files replaced by D-E-B-U-G. ON unless set.
+#     A timestamp makes the same header differ between build trees, so ccache can't share
+#     results and a cached GCC PCH includes the header a second time.
 #
 #---------------------------------------------------------------------------------
+if(NOT DEFINED RTGEN_NO_TIMESTAMP)
+    set(RTGEN_NO_TIMESTAMP ON)
+endif()
+
 function(_rtgen_interface LANGUAGES FILENAME OUTFILES_VAR)
     if(NOT DEFINED RTGEN_OUTPUT_DIR)
         message(FATAL_ERROR "RTGen Output directory is not defined!")
