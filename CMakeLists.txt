@@ -403,7 +403,7 @@ endif()
 add_subdirectory(external_modules)
 
 include("${PROJ_DIR}/external/boost/Boost.cmake")
-add_compile_definitions(BOOST_ALL_NO_LIB=1)
+add_compile_definitions(BOOST_ALL_NO_LIB)
 add_subdirectory(external/boost)
 
 if ((OPENDAQ_ENABLE_NATIVE_STREAMING AND OPENDAQ_ENABLE_NATIVE_STREAMING_WITH_TLS)

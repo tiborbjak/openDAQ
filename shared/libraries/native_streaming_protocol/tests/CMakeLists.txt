@@ -22,7 +22,7 @@ target_link_libraries(${TEST_APP} PRIVATE ${SDK_TARGET_NAMESPACE}::${MODULE_NAME
 					  daq::opendaq_mocks
 )
 
-opendaq_target_pch(${TEST_APP} <opendaq/opendaq.h> <gtest/gtest.h>)
+opendaq_target_pch_reuse(${TEST_APP} test_logger)
 opendaq_target_unity_tests(${TEST_APP} BATCH_SIZE 4)
 
 # TLS test certificates, taken from libNativeStreaming

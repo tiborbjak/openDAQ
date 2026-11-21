@@ -73,7 +73,7 @@ function(add_device_modules_test_app APP)
         target_compile_options(${APP} PRIVATE /bigobj)
     endif()
 
-    opendaq_target_pch(${APP} <opendaq/opendaq.h> <gtest/gtest.h>)
+    opendaq_target_pch_group(${APP} device_modules_tests <opendaq/opendaq.h> <gtest/gtest.h>)
     opendaq_target_unity_tests(${APP} BATCH_SIZE 4)
 
     target_compile_definitions(${APP} PRIVATE OPENDAQ_SKIP_DLL_IMPORT)

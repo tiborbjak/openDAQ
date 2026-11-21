@@ -17,6 +17,8 @@ opendaq_prepare_test_runner(TEST_APP FOR ${MODULE_NAME}
                            ${TEST_HEADERS}
 )
 
+# The first member, so it builds the group's PCH.
+# Test runners of other projects that compile with the same flags reuse it by this name.
 opendaq_target_pch_group(${TEST_APP} opendaq_tests <opendaq/opendaq.h> <gtest/gtest.h>)
 
 # Sets OPENDAQ_LOG_LEVEL before its includes, which the PCH would pre-empt.

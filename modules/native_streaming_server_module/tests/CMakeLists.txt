@@ -15,7 +15,7 @@ target_link_libraries(${TEST_APP} PRIVATE daq::test_utils
                                           Taskflow
 )
 
-opendaq_target_pch(${TEST_APP} <opendaq/opendaq.h> <gtest/gtest.h>)
+opendaq_target_pch_reuse(${TEST_APP} test_logger)
 
 add_test(NAME ${TEST_APP}
          COMMAND $<TARGET_FILE_NAME:${TEST_APP}>
