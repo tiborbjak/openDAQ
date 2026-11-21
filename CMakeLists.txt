@@ -430,7 +430,15 @@ if (DEFINED LT_MODULES_SOURCE_DIR)
 endif()
 
 if (DEFINED OPCUA_MODULES_SOURCE_DIR)
-    add_subdirectory("${OPCUA_MODULES_SOURCE_DIR}" "${OPCUA_MODULES_BINARY_DIR}")
+    # open62541 turns link-time optimization on unless this is defined.
+    # Defining it for the whole project would remove the target pybind11::lto, which the Python bindings link.
+    if (DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+        add_subdirectory("${OPCUA_MODULES_SOURCE_DIR}" "${OPCUA_MODULES_BINARY_DIR}")
+    else()
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+        add_subdirectory("${OPCUA_MODULES_SOURCE_DIR}" "${OPCUA_MODULES_BINARY_DIR}")
+        unset(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+    endif()
 endif()
 opendaq_lock_external_module_tests()
 
