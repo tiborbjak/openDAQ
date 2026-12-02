@@ -22,12 +22,13 @@
 #include <coretypes/type_manager_ptr.h>
 #include <coretypes/enumeration_type_ptr.h>
 #include <coretypes/enumeration_ptr.h>
+#include <coretypes/exceptions.h>
 #include <coreobjects/property_object_impl.h>
 #include <opendaq/context_ptr.h>
 #include <opendaq/address_info_ptr.h>
 #include <opendaq/transport_option_factory.h>
 #include <opendaq/container_utils.h>
-#include <opendaq/transport_selection_utils.h>
+#include <opendaq/transport_option_utils.h>
 #include <coreobjects/property_object_factory.h>
 #include <coreobjects/property_object_protected_ptr.h>
 #include <fmt/format.h>
@@ -93,6 +94,9 @@ public:
     static ErrCode Deserialize(ISerializedObject* serialized, IBaseObject* context, IFunction* factoryCallback, IBaseObject** obj);
     ErrCode INTERFACE_FUNC getSerializeId(ConstCharPtr* id) const override;
 
+protected:
+    Int getMinSerializerVersion(const StringPtr& propertyName) override;
+
 private:
     const char* PrimaryConnectionString = "PrimaryConnectionString";
     const char* ConnectionStrings = "ConnectionStrings";
@@ -120,7 +124,6 @@ private:
     static StringPtr ProtocolTypeToString(ProtocolType type);
     static ProtocolType StringToProtocolType(const StringPtr& type);
 };
-
 
 inline StringPtr ServerCapabilityConfigImpl::ProtocolTypeToString(ProtocolType type)
 {
@@ -335,6 +338,13 @@ inline ErrCode ServerCapabilityConfigImpl::getSerializeId(ConstCharPtr* id) cons
     return OPENDAQ_SUCCESS;
 }
 
+inline Int ServerCapabilityConfigImpl::getMinSerializerVersion(const StringPtr& propertyName)
+{
+    if (propertyName == AvailableTransportOptions)
+        return 4;
+    return Super::getMinSerializerVersion(propertyName);
+}
+
 inline ErrCode ServerCapabilityConfigImpl::getAddresses(IList** addresses)
 {
     return daqTry([&]
@@ -546,7 +556,7 @@ inline ErrCode ServerCapabilityConfigImpl::getAvailableTransportOptions(IDict** 
 
     return daqTry([&]
     {
-        *transportOptions = transport_selection::TransportOptionsOf(objPtr.getPropertyValue(AvailableTransportOptions)).detach();
+        *transportOptions = getTransportOptionObjects(objPtr.getPropertyValue(AvailableTransportOptions)).detach();
         return OPENDAQ_SUCCESS;
     });
 }
@@ -557,7 +567,7 @@ inline ErrCode ServerCapabilityConfigImpl::setAvailableTransportOptions(IDict* t
 
     return daqTry([&]
     {
-        CheckKeyedByIds<ITransportOption>(transportOptions);
+        checkTransportOptionsKeyedByIds(transportOptions);
         const DictPtr<IString, ITransportOption> options = transportOptions;
         if (options.getCount() > 0 && hasPortWithoutTransportOptions())
             return DAQ_MAKE_ERROR_INFO(OPENDAQ_ERR_INVALIDSTATE, "The capability has a port set, so it takes no transport options");
@@ -565,12 +575,12 @@ inline ErrCode ServerCapabilityConfigImpl::setAvailableTransportOptions(IDict* t
         // Filled before it replaces the old one, so that an option that fails leaves the capability as it was
         auto container = PropertyObject();
         for (const auto& [id, option] : options)
-            transport_selection::AddTransportOptionObject(container, option);
+            addTransportOptionObject(container, option);
 
         objPtr.asPtr<IPropertyObjectProtected>().setProtectedPropertyValue(String(AvailableTransportOptions), container);
 
         // Older clients read the Port property
-        if (const auto first = FirstValue(options); first.assigned())
+        if (const auto first = firstValue(options); first.assigned())
             OPENDAQ_RETURN_IF_FAILED(Super::setPropertyValue(String(Port), Integer(first.getPort())));
 
         return OPENDAQ_SUCCESS;
@@ -583,22 +593,14 @@ inline ErrCode ServerCapabilityConfigImpl::addAvailableTransportOption(ITranspor
 
     return daqTry([&]
     {
-        if (hasPortWithoutTransportOptions())
-            return DAQ_MAKE_ERROR_INFO(OPENDAQ_ERR_INVALIDSTATE, "The capability has a port set, so it takes no transport options");
-
         const auto option = TransportOptionPtr::Borrow(transportOption);
         DictPtr<IString, ITransportOption> options;
         OPENDAQ_RETURN_IF_FAILED(getAvailableTransportOptions(&options));
         if (options.hasKey(option.getId()))
             return DAQ_MAKE_ERROR_INFO(OPENDAQ_ERR_ALREADYEXISTS, fmt::format(R"(Transport option "{}" is already set)", option.getId()));
 
-        transport_selection::AddTransportOptionObject(objPtr.getPropertyValue(AvailableTransportOptions), option);
-
-        // the first option is the default one, whose port older clients read
-        if (options.getCount() == 0)
-            OPENDAQ_RETURN_IF_FAILED(Super::setPropertyValue(String(Port), Integer(option.getPort())));
-
-        return OPENDAQ_SUCCESS;
+        options.set(option.getId(), option);
+        return setAvailableTransportOptions(options);
     });
 }
 
