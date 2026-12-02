@@ -13,6 +13,7 @@ static const char* Port = "Port";
 static const char* SecurityMode = "SecurityMode";
 static const char* CertificateRequired = "CertificateRequired";
 static const char* Description = "Description";
+static const char* IdCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
 }
 
 TransportOptionImpl::TransportOptionImpl()
@@ -40,6 +41,8 @@ TransportOptionImpl::TransportOptionImpl(ITransportOptionBuilder* builder)
 
     if (!id.assigned() || id.getLength() == 0)
         DAQ_THROW_EXCEPTION(InvalidParameterException, "The transport option id must not be empty");
+    if (id.toStdString().find_first_not_of(transport_option::IdCharacters) != std::string::npos)
+        DAQ_THROW_EXCEPTION(InvalidParameterException, R"(Transport option id "{}" may only hold letters, digits, "_" and "-")", id);
     if (securityMode != SecurityMode::None && securityMode != SecurityMode::Signed && securityMode != SecurityMode::Encrypted)
         DAQ_THROW_EXCEPTION(InvalidParameterException, "The security mode of transport option \"{}\" is not valid", id);
 

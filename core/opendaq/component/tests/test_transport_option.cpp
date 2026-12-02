@@ -69,6 +69,7 @@ TEST_F(TransportOptionTest, InvalidRejected)
 {
     ASSERT_THROW(TransportOptionBuilder(nullptr).build(), InvalidParameterException);
     ASSERT_THROW(TransportOptionBuilder("").build(), InvalidParameterException);
+    ASSERT_THROW(TransportOptionBuilder("ws.tls").build(), InvalidParameterException);
     ASSERT_THROW(TransportOptionBuilder("plain").setSecurityMode(static_cast<SecurityMode>(7)).build(), InvalidParameterException);
 }
 
