@@ -72,6 +72,8 @@ DECLARE_OPENDAQ_INTERFACE(IComponentTypeBuilder, IBaseObject)
     /*!
      * @brief Builds and returns a Component type object using the currently set values of the Builder.
      * @param[out] componentType The built Component type.
+     * @retval OPENDAQ_ERR_INVALIDPARAMETER when a Device or Streaming type with transport options has a default config that declares
+     * `TransportOption` or `Port`.
      *
      * Depending on the set "sort" builder parameter, a different Component type is created - eg. Streaming type,
      * Device type, Function block type, or Server type.

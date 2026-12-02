@@ -27,6 +27,16 @@ ErrCode ComponentTypeBuilderImpl::build(IComponentType** componentType)
 {
     const ErrCode errCode = daqTry([&componentType, this]
     {
+        if ((sort == ComponentTypeSort::Device || sort == ComponentTypeSort::Streaming) && transportOptions.getCount() > 0)
+        {
+            const PropertyObjectPtr config = linkedDeviceType.assigned() ? linkedDeviceType.createDefaultConfig() : defaultConfig;
+            for (const auto& name : {"TransportOption", "Port"})
+                if (config.assigned() && config.hasProperty(name))
+                {
+                    DAQ_THROW_EXCEPTION(InvalidParameterException, R"(A type with transport options can't declare "{}" in its config)", name);
+                }
+        }
+
         const auto builderPtr = this->borrowPtr<ComponentTypeBuilderPtr>();
         switch (sort)
         {

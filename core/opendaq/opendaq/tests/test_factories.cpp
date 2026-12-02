@@ -350,6 +350,26 @@ TEST_F(OpenDaqFactoriesTest, SerializeTypeTransportOptions)
     }
 }
 
+TEST_F(OpenDaqFactoriesTest, TypeWithTransportOptionsRejectsTransportConfigNames)
+{
+    const auto options = TransportOptionsById({TestTransportOption("plain", 7420)});
+    const auto optionConfig = PropertyObject();
+    optionConfig.addProperty(StringProperty("TransportOption", "plain"));
+    const auto portConfig = PropertyObject();
+    portConfig.addProperty(IntProperty("Port", 7420));
+    const auto linkedDeviceType = DeviceTypeBuilder().setId("Linked").setDefaultConfig(portConfig).build();
+
+    for (const auto& builder :
+         {DeviceTypeBuilder().setDefaultConfig(optionConfig), StreamingTypeBuilder().setLinkedDeviceType(linkedDeviceType)})
+    {
+        builder.setId("Id");
+        ASSERT_NO_THROW(builder.build());
+        ASSERT_THROW(builder.setAvailableTransportOptions(options).build(), InvalidParameterException);
+    }
+
+    ASSERT_NO_THROW(ServerTypeBuilder().setId("Id").setDefaultConfig(portConfig).setAvailableTransportOptions(options).build());
+}
+
 TEST_F(OpenDaqFactoriesTest, FBTypeHasNoTransportOptions)
 {
     const auto options = TransportOptionsById({TestTransportOption("plain", 7420)});
