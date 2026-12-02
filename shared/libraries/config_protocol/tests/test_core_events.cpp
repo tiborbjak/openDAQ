@@ -495,7 +495,7 @@ TEST_F(ConfigCoreEventTest, AddDeviceConfigReachesOldClientInLegacyForm)
     const auto deviceType = DeviceTypeBuilder().setId("dev").setName("dev").setConnectionStringPrefix("dev").build();
     const auto setAddDeviceConfig = [&deviceType](const ComponentPtr& component)
     {
-        component.asPtr<IComponentPrivate>().setComponentConfig(AddDeviceConfig(deviceType, nullptr, nullptr, False));
+        component.asPtr<IComponentPrivate>().setComponentConfig(AddDeviceConfig(deviceType, nullptr, False));
     };
     const auto isLegacy = [](const PropertyObjectPtr& config)
     {
@@ -522,7 +522,7 @@ TEST_F(ConfigCoreEventTest, AddDeviceConfigReachesOldClientInLegacyForm)
 TEST_F(ConfigCoreEventTest, AddDeviceConfigReachesServerInFormOfProtocolVersion)
 {
     const auto deviceType = DeviceTypeBuilder().setId("dev").setName("dev").setConnectionStringPrefix("dev").build();
-    const auto addConfig = AddDeviceConfig(deviceType, nullptr, nullptr, False);
+    const auto addConfig = AddDeviceConfig(deviceType, nullptr, False);
     addConfig.asPtr<IPropertyObject>().addProperty(ObjectProperty("__AuthenticationConfig", PropertyObject()));
 
     const auto mock = dynamic_cast<test_utils::MockDevice2Impl*>(serverDevice.getObject());
