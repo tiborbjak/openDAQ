@@ -17,6 +17,7 @@
 #include <opendaq/add_device_config_ptr.h>
 #include <opendaq/add_device_config_private.h>
 #include <opendaq/add_streaming_config_ptr.h>
+#include <opendaq/add_transport_config_ptr.h>
 #include <opendaq/device_type_ptr.h>
 #include <opendaq/streaming_type_ptr.h>
 #include <coretypes/dict_ptr.h>
@@ -76,6 +77,18 @@ inline AddDeviceConfigPtr BoundAddDeviceConfig(const SerializedObjectPtr& saved,
 inline AddStreamingConfigPtr AddStreamingConfig(const StreamingTypePtr& streamingType)
 {
     AddStreamingConfigPtr obj(AddStreamingConfig_Create(streamingType));
+    return obj;
+}
+
+/*!
+ * @brief Creates an add transport config that lists the given transport options.
+ * @param transportOptions The options keyed by ID, in the order to list them
+ *
+ * The first option is selected, and the port follows the selection.
+ */
+inline AddTransportConfigPtr AddTransportConfig(const DictPtr<IString, ITransportOption>& transportOptions)
+{
+    AddTransportConfigPtr obj(AddTransportConfig_Create(transportOptions));
     return obj;
 }
 
