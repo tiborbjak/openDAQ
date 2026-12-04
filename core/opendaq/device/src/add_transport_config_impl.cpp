@@ -119,12 +119,29 @@ ErrCode AddTransportConfigImpl::clone(IPropertyObject** cloned)
     });
 }
 
+// The base saves only stored values, and a cleared selection is not stored.
+// A core hook that saves a property's default value would keep the selection in the property values.
+ErrCode AddTransportConfigImpl::serializeCustomValues(ISerializer* serializer, bool forUpdate)
+{
+    OPENDAQ_RETURN_IF_FAILED(Super::serializeCustomValues(serializer, forUpdate));
+    if (!forUpdate)
+        return OPENDAQ_SUCCESS;
+
+    return daqTry([&]
+    {
+        const StringPtr id = objPtr.getPropertyValue(add_transport_config::TransportOption);
+        const auto serializerPtr = SerializerPtr::Borrow(serializer);
+        serializerPtr.key(add_transport_config::TransportOption);
+        serializerPtr.writeString(id);
+    });
+}
+
 ErrCode AddTransportConfigImpl::serializePropertyValue(const StringPtr& name,
                                                        const ObjectPtr<IBaseObject>& value,
                                                        ISerializer* serializer,
                                                        bool forUpdate)
 {
-    if (forUpdate && name == nested_transport_options::AvailableTransportOptions)
+    if (forUpdate && (name == nested_transport_options::AvailableTransportOptions || name == add_transport_config::TransportOption))
         return OPENDAQ_SUCCESS;
 
     return Super::serializePropertyValue(name, value, serializer, forUpdate);
@@ -164,6 +181,79 @@ ErrCode AddTransportConfigImpl::Deserialize(ISerializedObject* serialized,
         impl->readUnsetPortAsSelectedOptionPort();
         *obj = config.detach();
     });
+}
+
+AddTransportConfigPtr AddTransportConfigImpl::Create(const DictPtr<IString, ITransportOption>& typeOptions,
+                                                     const DictPtr<IString, ITransportOption>& capabilityOptions)
+{
+    const auto options = listedOptions(typeOptions, capabilityOptions);
+    return (options.getCount() > 0) ? createWithImplementation<IAddTransportConfig, AddTransportConfigImpl>(options) : nullptr;
+}
+
+AddTransportConfigPtr AddTransportConfigImpl::Bind(const SerializedObjectPtr& saved,
+                                                   const DictPtr<IString, ITransportOption>& typeOptions,
+                                                   const DictPtr<IString, ITransportOption>& capabilityOptions)
+{
+    if (!saved.hasKey("__type") || saved.readString("__type") != SerializeId())
+        DAQ_THROW_EXCEPTION(InvalidParameterException, "The saved form is not an add transport config");
+    if (!saved.hasKey(add_transport_config::TransportOption))
+        DAQ_THROW_EXCEPTION(InvalidParameterException, "Only a saved form can be bound, not a full serialized one");
+
+    auto config = Create(typeOptions, capabilityOptions);
+    if (config.assigned())
+        checkErrorInfo(config.asPtr<IUpdatable>()->updateInternal(saved, nullptr));
+
+    LoadSelection(saved, config, typeOptions);
+    return config;
+}
+
+void AddTransportConfigImpl::LoadSelection(const SerializedObjectPtr& saved,
+                                           const AddTransportConfigPtr& config,
+                                           const DictPtr<IString, ITransportOption>& typeOptions)
+{
+    if (!saved.assigned() || !saved.hasKey(add_transport_config::TransportOption))
+        return;
+
+    const auto options = config.assigned() ? config.getAvailableTransportOptions() : Dict<IString, ITransportOption>();
+    const StringPtr savedId = saved.readString(add_transport_config::TransportOption);
+    const auto id = resolveSavedSelection(savedId, typeOptions, options);
+    if (!config.assigned())
+        return;
+
+    config.setTransportOption(id);
+    if (id != savedId)
+        config.setPort(add_transport_config::UnsetPort);
+}
+
+DictPtr<IString, ITransportOption> AddTransportConfigImpl::listedOptions(const DictPtr<IString, ITransportOption>& typeOptions,
+                                                                         const DictPtr<IString, ITransportOption>& capabilityOptions)
+{
+    if (!typeOptions.assigned())
+        return Dict<IString, ITransportOption>();
+    if (!capabilityOptions.assigned())
+        return typeOptions;
+
+    auto options = Dict<IString, ITransportOption>();
+    for (const auto& id : typeOptions.getKeyList())
+        if (capabilityOptions.hasKey(id))
+            options.set(id, capabilityOptions.get(id));
+
+    return options;
+}
+
+StringPtr AddTransportConfigImpl::resolveSavedSelection(const StringPtr& id,
+                                                        const DictPtr<IString, ITransportOption>& typeOptions,
+                                                        const DictPtr<IString, ITransportOption>& transportOptions)
+{
+    if (transportOptions.hasKey(id))
+        return id;
+
+    if (!typeOptions.assigned() || !typeOptions.hasKey(id))
+        DAQ_THROW_EXCEPTION(NotFoundException, R"(Transport option "{}" is unknown)", id);
+    if (typeOptions.get(id).getSecurityMode() != SecurityMode::None)
+        DAQ_THROW_EXCEPTION(NotFoundException, R"(Cannot replace secure transport option "{}", which is not available)", id);
+
+    return (transportOptions.getCount() > 0) ? transportOptions.getKeyList().getItemAt(0) : nullptr;
 }
 
 void AddTransportConfigImpl::freezeTransportOptions()

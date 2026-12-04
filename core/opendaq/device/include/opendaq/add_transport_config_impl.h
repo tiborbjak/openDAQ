@@ -50,14 +50,29 @@ public:
 
     static ConstCharPtr SerializeId();
     static ErrCode Deserialize(ISerializedObject* serialized, IBaseObject* context, IFunction* factoryCallback, IBaseObject** obj);
+    static AddTransportConfigPtr Create(const DictPtr<IString, ITransportOption>& typeOptions,
+                                        const DictPtr<IString, ITransportOption>& capabilityOptions = nullptr);
+    static AddTransportConfigPtr Bind(const SerializedObjectPtr& saved,
+                                      const DictPtr<IString, ITransportOption>& typeOptions,
+                                      const DictPtr<IString, ITransportOption>& capabilityOptions = nullptr);
+    static void LoadSelection(const SerializedObjectPtr& saved,
+                              const AddTransportConfigPtr& config,
+                              const DictPtr<IString, ITransportOption>& typeOptions);
 
 protected:
+    ErrCode serializeCustomValues(ISerializer* serializer, bool forUpdate) override;
     ErrCode serializePropertyValue(const StringPtr& name,
                                    const ObjectPtr<IBaseObject>& value,
                                    ISerializer* serializer,
                                    bool forUpdate) override;
 
 private:
+    static DictPtr<IString, ITransportOption> listedOptions(const DictPtr<IString, ITransportOption>& typeOptions,
+                                                            const DictPtr<IString, ITransportOption>& capabilityOptions);
+    static StringPtr resolveSavedSelection(const StringPtr& id,
+                                           const DictPtr<IString, ITransportOption>& typeOptions,
+                                           const DictPtr<IString, ITransportOption>& transportOptions);
+
     void freezeTransportOptions();
     void readUnsetPortAsSelectedOptionPort();
 };

@@ -41,7 +41,7 @@ BEGIN_NAMESPACE_OPENDAQ
  * A written port stays when another option is selected, whatever value it was written with.
  * `AvailableTransportOptions` holds one object per listed option, named by its ID.
  * The listed options are read-only and fixed when the config is created.
- * The saved form of a config leaves out the listed options.
+ * The saved form of a config always holds the selected option and never the listed options.
  */
 DECLARE_OPENDAQ_INTERFACE(IAddTransportConfig, IBaseObject)
 {
