@@ -1937,6 +1937,20 @@ TEST_F(PropertyObjectTest, AutoCoerceMaxEvalValue)
     ASSERT_EQ(propObj.getPropertyValue("FloatProperty2"), 20.0);
 }
 
+TEST_F(PropertyObjectTest, WriteEqualToEvalValueDefaultIsKept)
+{
+    auto propObj = PropertyObject();
+    propObj.addProperty(IntProperty("Source", 10));
+    propObj.addProperty(IntProperty("Follower", EvalValue("$Source")));
+
+    propObj.setPropertyValue("Follower", 10);
+    propObj.setPropertyValue("Source", 20);
+    ASSERT_EQ(propObj.getPropertyValue("Follower"), 10);
+
+    propObj.clearPropertyValue("Follower");
+    ASSERT_EQ(propObj.getPropertyValue("Follower"), 20);
+}
+
 TEST_F(PropertyObjectTest, Inspectable)
 {
     auto obj = PropertyObject();

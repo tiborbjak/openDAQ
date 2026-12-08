@@ -1305,7 +1305,10 @@ bool GenericPropertyObjectImpl<PropObjInterface, Interfaces...>::shouldWriteLoca
         try
         {
             // Reached from setPropertyValueNoLock, so the lookup takes no lock
-            return objPtr.template asPtr<IPropertyObjectInternal>(true).getPropertyNoLock(name).template asPtr<IPropertyInternal>().getDefaultValueNoLock() != value;
+            const auto prop =
+                objPtr.template asPtr<IPropertyObjectInternal>(true).getPropertyNoLock(name).template asPtr<IPropertyInternal>();
+            // A write equal to an evaluated default is kept, as the default can change after it
+            return prop.getDefaultValueUnresolved().template supportsInterface<IEvalValue>() || prop.getDefaultValueNoLock() != value;
         }
         catch(...)
         {
@@ -1330,19 +1333,9 @@ bool GenericPropertyObjectImpl<PropObjInterface, Interfaces...>::writeLocalValue
     }
     else
     {
-        bool shouldWrite = true;
-        try
-        {
-            shouldWrite = objPtr.template asPtr<IPropertyObjectInternal>(true).getPropertyNoLock(name).template asPtr<IPropertyInternal>().getDefaultValueNoLock() != value;
-        }
-        catch (...)
-        {
-        }
-
-        if (shouldWrite)
-            propValues.emplace(name, value);
-        else
+        if (!shouldWriteLocalValue(name, value))
             return false;
+        propValues.emplace(name, value);
     }
 
     return true;
