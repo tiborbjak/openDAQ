@@ -64,7 +64,7 @@ ErrCode AddStreamingConfigImpl::getTransportConfig(IAddTransportConfig** config)
     return nested_transport_config::get(objPtr, config);
 }
 
-ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IAddStreamingConfig** bound)
+ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IList* capabilities, IAddStreamingConfig** bound)
 {
     OPENDAQ_PARAM_NOT_NULL(bound);
 
@@ -79,7 +79,7 @@ ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IAddStreamingConfig*
         const auto serializer = JsonSerializer();
         checkErrorInfo(serializeForUpdate(serializer));
 
-        auto config = AddStreamingConfig(types.get(typeId));
+        auto config = AddStreamingConfig(types.get(typeId), capabilities);
         const auto update = [&config](const SerializedObjectPtr& saved)
         {
             checkErrorInfo(config.asPtr<IUpdatable>()->updateInternal(saved, nullptr));

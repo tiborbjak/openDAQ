@@ -195,7 +195,7 @@ TEST_F(AddDeviceConfigTest, RemoteMarkIsKeptByCloneButNotByBind)
 
     const AddDeviceConfigPtr cloned = config.asPtr<IPropertyObjectInternal>().clone();
     ASSERT_TRUE(cloned.asPtr<IAddDeviceConfigPrivate>().getRemote());
-    const auto bound = configPrivate.bind(Dict<IString, IDeviceType>({{"dev", deviceType}}), Dict<IString, IStreamingType>());
+    const auto bound = configPrivate.bind(Dict<IString, IDeviceType>({{"dev", deviceType}}), Dict<IString, IStreamingType>(), nullptr);
     ASSERT_FALSE(bound.asPtr<IAddDeviceConfigPrivate>().getRemote());
 }
 
@@ -588,6 +588,19 @@ TEST_F(AddDeviceConfigTest, BindSaveFormLoadsTransportSelection)
     ASSERT_EQ(transportConfig.getPort(), 9000);
 }
 
+TEST_F(AddDeviceConfigTest, BindFallsBackToTransportOptionTheCapabilityLists)
+{
+    const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", createDeviceTypeWithTransportOptions(typeTransportOptions())}});
+    const auto config = AddDeviceConfig(deviceTypes.get("dev"), nullptr, true);
+    config.getTransportConfig().setTransportOption("plain");
+
+    const auto capabilities = List<IServerCapability>(createCapability("dev", TransportOptionsById({TestTransportOption("ws-tls", 8421)})));
+    const auto transportConfig = config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, nullptr, capabilities).getTransportConfig();
+    ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("ws-tls"));
+    ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(transportConfig.getPort(), 8421);
+}
+
 TEST_F(AddDeviceConfigTest, BindSaveFormLoadsStreamingTransportSelection)
 {
     const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", createDeviceType(DeviceKind::Mirrored)}});
@@ -621,7 +634,7 @@ TEST_F(AddDeviceConfigTest, BindDeserializedWireForm)
 
     const AddDeviceConfigPtr deserialized = deserialize(serialize(config)).asPtr<IAddDeviceConfig>();
     const auto bound =
-        deserialized.asPtr<IAddDeviceConfigPrivate>().bind(Dict<IString, IDeviceType>({{"dev", deviceType}}), streamingTypes);
+        deserialized.asPtr<IAddDeviceConfigPrivate>().bind(Dict<IString, IDeviceType>({{"dev", deviceType}}), streamingTypes, nullptr);
     ASSERT_EQ(bound.getDeviceType().getObject(), deviceType.getObject());
 
     const auto boundOptions = bound.getStreamingOptions();
@@ -634,7 +647,7 @@ TEST_F(AddDeviceConfigTest, BindUnknownDeviceType)
     const auto config = createMirroredConfig();
     const auto deviceTypes = Dict<IString, IDeviceType>({{"otherDev", createDeviceType(DeviceKind::Mirrored)}});
 
-    ASSERT_THROW(config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, nullptr), NotFoundException);
+    ASSERT_THROW(config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, nullptr, nullptr), NotFoundException);
 }
 
 TEST_F(AddDeviceConfigTest, BindOtherSavedObjectIsNull)
@@ -693,9 +706,23 @@ TEST_F(AddDeviceConfigTest, BindDropsUnknownStreamingType)
     const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", config.getDeviceType()}});
     const auto streamingTypes = Dict<IString, IStreamingType>({{"linked", createStreamingType("linked", "dev")}});
 
-    const auto boundOptions = config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, streamingTypes).getStreamingOptions();
+    const auto boundOptions = config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, streamingTypes, nullptr).getStreamingOptions();
     ASSERT_FALSE(boundOptions.getStreamingType().assigned());
     ASSERT_EQ(boundOptions.getAvailableStreamingConfigs().getCount(), 0u);
+}
+
+TEST_F(AddDeviceConfigTest, BindDropsStreamingTypeNoCapabilityAdvertises)
+{
+    const auto config = createMirroredConfig();
+    config.getStreamingOptions().setStreamingType("a");
+
+    const AddDeviceConfigPrivatePtr configPrivate = config.asPtr<IAddDeviceConfigPrivate>();
+    const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", config.getDeviceType()}});
+    const auto streamingTypes = Dict<IString, IStreamingType>({{"a", createStreamingType("a")}});
+    const auto capabilities = List<IServerCapability>(ServerCapability("dev", "dev", ProtocolType::Configuration).setPrefix("dev"));
+
+    ASSERT_EQ(configPrivate.bind(deviceTypes, streamingTypes, nullptr).getStreamingOptions().getStreamingType(), "a");
+    ASSERT_FALSE(configPrivate.bind(deviceTypes, streamingTypes, capabilities).getStreamingOptions().getStreamingType().assigned());
 }
 
 TEST_F(AddDeviceConfigTest, BindDropsUndefinedSavedValues)
@@ -750,7 +777,7 @@ TEST_F(AddDeviceConfigTest, StreamingConfigBindRebindsToGivenType)
         StreamingTypeBuilder().setId("a").setName("a").setConnectionStringPrefix("a").setDefaultConfig(givenTypeNestedConfig).build();
 
     const AddStreamingConfigPtr boundConfig =
-        unboundConfig.asPtr<IAddStreamingConfigPrivate>().bind(Dict<IString, IStreamingType>({{"a", givenType}}));
+        unboundConfig.asPtr<IAddStreamingConfigPrivate>().bind(Dict<IString, IStreamingType>({{"a", givenType}}), nullptr);
 
     const PropertyObjectPtr boundTypeConfig = boundConfig.getTypeConfig();
     ASSERT_EQ(boundConfig.getStreamingType(), givenType);
@@ -764,8 +791,24 @@ TEST_F(AddDeviceConfigTest, StreamingConfigBindUnknownType)
     const AddStreamingConfigPtr unboundConfig = AddStreamingConfig(createStreamingType("a"));
     const AddStreamingConfigPrivatePtr unboundConfigPrivate = unboundConfig.asPtr<IAddStreamingConfigPrivate>();
 
-    ASSERT_THROW(unboundConfigPrivate.bind(Dict<IString, IStreamingType>({{"b", createStreamingType("b")}})), NotFoundException);
-    ASSERT_THROW(unboundConfigPrivate.bind(nullptr), NotFoundException);
+    ASSERT_THROW(unboundConfigPrivate.bind(Dict<IString, IStreamingType>({{"b", createStreamingType("b")}}), nullptr), NotFoundException);
+    ASSERT_THROW(unboundConfigPrivate.bind(nullptr, nullptr), NotFoundException);
+}
+
+TEST_F(AddDeviceConfigTest, StreamingConfigBindFallsBackToTransportOptionTheCapabilityLists)
+{
+    const auto streamingType = createStreamingTypeWithTransportOptions("a");
+    const auto capabilities = List<IServerCapability>(
+        createCapability("a", TransportOptionsById({TestTransportOption("ws-tls", 8421)}), ProtocolType::Streaming));
+
+    const auto unboundConfig = AddStreamingConfig(streamingType);
+    unboundConfig.getTransportConfig().setTransportOption("plain");
+
+    const AddStreamingConfigPtr boundConfig =
+        unboundConfig.asPtr<IAddStreamingConfigPrivate>().bind(Dict<IString, IStreamingType>({{"a", streamingType}}), capabilities);
+    const auto transportConfig = boundConfig.getTransportConfig();
+    ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("ws-tls"));
+    ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
 }
 
 // Bind keeps the selected authentication method, but drops the supplied credential and resets the deprecated
@@ -782,7 +825,7 @@ TEST_F(AddDeviceConfigTest, StreamingConfigBindDropsCredentialsOfAuthenticatedTy
     unboundAuthenticationConfig.setSuppliedCredential(Dict<IString, IString>({{"UserName", "user"}, {"Password", "pw"}}));
 
     const AddStreamingConfigPtr boundConfig =
-        unboundConfig.asPtr<IAddStreamingConfigPrivate>().bind(Dict<IString, IStreamingType>({{"a", streamingType}}));
+        unboundConfig.asPtr<IAddStreamingConfigPrivate>().bind(Dict<IString, IStreamingType>({{"a", streamingType}}), nullptr);
 
     const PropertyObjectPtr boundTypeConfig = boundConfig.getTypeConfig();
     ASSERT_EQ(boundTypeConfig.getPropertyValue("Username"), "");
@@ -802,7 +845,7 @@ TEST_F(AddDeviceConfigTest, StreamingConfigBindKeepsCredentialPropsOfTypeWithout
     unboundTypeConfig.setPropertyValue("Password", "pw");
 
     const AddStreamingConfigPtr boundConfig =
-        unboundConfig.asPtr<IAddStreamingConfigPrivate>().bind(Dict<IString, IStreamingType>({{"a", streamingType}}));
+        unboundConfig.asPtr<IAddStreamingConfigPrivate>().bind(Dict<IString, IStreamingType>({{"a", streamingType}}), nullptr);
 
     const PropertyObjectPtr boundTypeConfig = boundConfig.getTypeConfig();
     ASSERT_EQ(boundTypeConfig.getPropertyValue("Username"), "user");

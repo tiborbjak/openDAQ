@@ -558,9 +558,14 @@ public:
         deviceTypes.set(id, builder.build());
     }
 
-    void addStreamingType(const StringPtr& id, const StringPtr& linkedId, const PropertyObjectPtr& config)
+    void addStreamingType(const StringPtr& id,
+                          const StringPtr& linkedId,
+                          const PropertyObjectPtr& config,
+                          const DictPtr<IString, ITransportOption>& transportOptions = nullptr)
     {
         auto builder = StreamingTypeBuilder().setId(id).setName(id).setConnectionStringPrefix(id);
+        if (transportOptions.assigned())
+            builder.setAvailableTransportOptions(transportOptions);
         if (linkedId.assigned() && linkedId.getLength() > 0)
         {
             auto linkedBuilder = DeviceTypeBuilder().setId(linkedId).setName(linkedId).setConnectionStringPrefix(linkedId);
@@ -1285,6 +1290,23 @@ TEST_F(ModuleManagerAddConfigTest, CreateStreamingStopsAtFirstModule)
 
     ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
     ASSERT_EQ(second.impl->createdConnectionStrings.getCount(), 0u);
+}
+
+TEST_F(ModuleManagerAddConfigTest, CreateStreamingBindsWithCapabilitiesOfOwner)
+{
+    module->addStreamingType("tlsstr", nullptr, streamingConfig(), typeTransportOptions());
+    const auto addStreamingConfig = AddStreamingConfig(module->streamingTypes.get("tlsstr"));
+    addStreamingConfig.getTransportConfig().setTransportOption("ws-tls");
+
+    const DevicePtr owner = createWithImplementation<IDevice, ScanTestDevice>(NullContext(), nullptr, String("owner"));
+    const auto plainOnly = TransportOptionsById({TestTransportOption("plain", 8420)});
+    owner.getInfo().asPtr<IDeviceInfoInternal>().addServerCapability(
+        ServerCapability("tlsstr", "tlsstr", streaming).setPrefix("tlsstr").setAvailableTransportOptions(plainOnly));
+
+    const ModuleManagerUtilsPtr utils = manager;
+    utils.createStreaming("tlsstr://a", addStreamingConfig, nullptr);
+    ASSERT_THROW(utils.createStreaming("tlsstr://a", addStreamingConfig, owner), NotFoundException);
+    ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
 }
 
 // Reports one device whose capability lists the given addresses, in order, as the discovery modules do.
