@@ -68,11 +68,22 @@ protected:
         return TransportOptionsById({TestTransportOption("plain", 7420), TestTransportOption("ws-tls", 7421, SecurityMode::Encrypted)});
     }
 
-    static ServerCapabilityPtr createCapability(const StringPtr& prefix, const DictPtr<IString, ITransportOption>& transportOptions)
+    static StreamingTypePtr createStreamingTypeWithTransportOptions(const StringPtr& id)
     {
-        return ServerCapability(prefix, prefix, ProtocolType::Configuration)
-            .setPrefix(prefix)
-            .setAvailableTransportOptions(transportOptions);
+        return StreamingTypeBuilder()
+            .setId(id)
+            .setName(id)
+            .setConnectionStringPrefix(id)
+            .setDefaultConfig(PropertyObject())
+            .setAvailableTransportOptions(typeTransportOptions())
+            .build();
+    }
+
+    static ServerCapabilityPtr createCapability(const StringPtr& prefix,
+                                                const DictPtr<IString, ITransportOption>& transportOptions,
+                                                ProtocolType protocolType = ProtocolType::Configuration)
+    {
+        return ServerCapability(prefix, prefix, protocolType).setPrefix(prefix).setAvailableTransportOptions(transportOptions);
     }
 
     static AddDeviceConfigPtr createLinkedConfig()
@@ -450,6 +461,22 @@ TEST_F(AddDeviceConfigTest, StandaloneStreamingConfig)
     const auto standalone = AddStreamingConfig(streamingType);
     ASSERT_EQ(standalone.getStreamingType(), streamingType);
     ASSERT_EQ(standalone.getTypeConfig().getPropertyValue("Id"), "a");
+    ASSERT_FALSE(standalone.getTransportConfig().assigned());
+}
+
+TEST_F(AddDeviceConfigTest, StreamingTransportConfigListsTypeOptionsTheCapabilityLists)
+{
+    const auto streamingType = createStreamingTypeWithTransportOptions("a");
+    const auto fromType = AddStreamingConfig(streamingType).getTransportConfig();
+    ASSERT_EQ(fromType.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
+
+    const auto capabilities = List<IServerCapability>(
+        createCapability("a", TransportOptionsById({TestTransportOption("ws-tls", 8421)}), ProtocolType::Streaming));
+    const auto config =
+        AddDeviceConfig(createDeviceType(DeviceKind::Mirrored), Dict<IString, IStreamingType>({{"a", streamingType}}), true, capabilities);
+    const auto transportConfig = config.getStreamingOptions().getAvailableStreamingConfigs().get("a").getTransportConfig();
+    ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("ws-tls"));
+    ASSERT_EQ(transportConfig.getPort(), 8421);
 }
 
 TEST_F(AddDeviceConfigTest, StreamingObjectsWireFormRoundTrip)
@@ -557,6 +584,21 @@ TEST_F(AddDeviceConfigTest, BindSaveFormLoadsTransportSelection)
     config.getTransportConfig().setPort(9000);
 
     const auto transportConfig = bindSaved(serializeForUpdate(config), deviceTypes, nullptr).getTransportConfig();
+    ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(transportConfig.getPort(), 9000);
+}
+
+TEST_F(AddDeviceConfigTest, BindSaveFormLoadsStreamingTransportSelection)
+{
+    const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", createDeviceType(DeviceKind::Mirrored)}});
+    const auto streamingTypes = Dict<IString, IStreamingType>({{"a", createStreamingTypeWithTransportOptions("a")}});
+    const auto config = AddDeviceConfig(deviceTypes.get("dev"), streamingTypes, true);
+    config.getStreamingOptions().setStreamingType("a");
+    config.getStreamingOptions().getStreamingConfig().getTransportConfig().setTransportOption("ws-tls");
+    config.getStreamingOptions().getStreamingConfig().getTransportConfig().setPort(9000);
+
+    const auto bound = bindSaved(serializeForUpdate(config), deviceTypes, streamingTypes);
+    const auto transportConfig = bound.getStreamingOptions().getStreamingConfig().getTransportConfig();
     ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
     ASSERT_EQ(transportConfig.getPort(), 9000);
 }

@@ -16,6 +16,7 @@
 #pragma once
 #include <coreobjects/property_object.h>
 #include <opendaq/streaming_type.h>
+#include <opendaq/add_transport_config.h>
 
 BEGIN_NAMESPACE_OPENDAQ
 
@@ -24,6 +25,7 @@ BEGIN_NAMESPACE_OPENDAQ
  * [interfaceSmartPtr(IAddStreamingConfig, GenericAddStreamingConfigPtr)]
  * [interfaceLibrary(IPropertyObject, "coreobjects")]
  * [interfaceSmartPtr(IStreamingType, StreamingTypePtr, "<opendaq/streaming_type_ptr.h>")]
+ * [interfaceSmartPtr(IAddTransportConfig, AddTransportConfigPtr, "<opendaq/add_transport_config_ptr.h>")]
  */
 
 /*!
@@ -37,6 +39,9 @@ BEGIN_NAMESPACE_OPENDAQ
  *
  * The Streaming type is fixed when the config is created.
  * The type's settings are the `TypeConfig` child object, created from the type's default config.
+ * The `TransportConfig` child object lists the type's transport options that its server capability also lists, in the type's order.
+ * Without server capabilities, it lists all of the type's options.
+ * It exists only when at least one option is listed.
  */
 DECLARE_OPENDAQ_INTERFACE(IAddStreamingConfig, IBaseObject)
 {
@@ -57,6 +62,12 @@ DECLARE_OPENDAQ_INTERFACE(IAddStreamingConfig, IBaseObject)
      * @param[out] config The authentication config, or null when the Streaming type supports no authentication method
      */
     virtual ErrCode INTERFACE_FUNC getAuthenticationConfig(IAuthenticationConfig** config) = 0;
+
+    /*!
+     * @brief Gets the transport config used when adding the streaming.
+     * @param[out] config The transport config, or null when the config has no `TransportConfig` child object
+     */
+    virtual ErrCode INTERFACE_FUNC getTransportConfig(IAddTransportConfig** config) = 0;
 };
 
 /*!@}*/
