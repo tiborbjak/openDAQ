@@ -119,6 +119,28 @@ inline bool isStreamingCapability(const ServerCapabilityPtr& capability)
 }
 
 /*!
+ * @brief Gets the transport options of the server capability with a type's connection string prefix.
+ * @param capabilities The server capabilities of a device
+ * @param typePrefix The connection string prefix of the type
+ *
+ * The capability's prefix is given by `getServerCapabilityPrefix`.
+ * The result is null when no capabilities are given.
+ * It is empty when no capability has the prefix.
+ */
+inline DictPtr<IString, ITransportOption> getCapabilityTransportOptions(const ListPtr<IServerCapability>& capabilities,
+                                                                        const StringPtr& typePrefix)
+{
+    if (!capabilities.assigned() || capabilities.getCount() == 0)
+        return nullptr;
+
+    for (const auto& capability : capabilities)
+        if (getServerCapabilityPrefix(capability) == typePrefix)
+            return capability.getAvailableTransportOptions();
+
+    return Dict<IString, ITransportOption>();
+}
+
+/*!
  * @brief Gets the streaming types advertised by streaming capabilities.
  * @param capabilities The server capabilities of a device
  * @param streamingTypes The available streaming types, keyed by ID

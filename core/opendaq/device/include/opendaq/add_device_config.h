@@ -18,6 +18,7 @@
 #include <coretypes/dictobject.h>
 #include <opendaq/device_type.h>
 #include <opendaq/add_streaming_options.h>
+#include <opendaq/add_transport_config.h>
 #include <opendaq/address_info.h>
 
 BEGIN_NAMESPACE_OPENDAQ
@@ -32,6 +33,7 @@ BEGIN_NAMESPACE_OPENDAQ
  * [interfaceSmartPtr(IAddDeviceConfig, GenericAddDeviceConfigPtr)]
  * [interfaceLibrary(IPropertyObject, "coreobjects")]
  * [interfaceSmartPtr(IDeviceType, GenericDeviceTypePtr, "<opendaq/device_type_ptr.h>", true)]
+ * [interfaceSmartPtr(IAddTransportConfig, AddTransportConfigPtr, "<opendaq/add_transport_config_ptr.h>")]
  */
 
 /*!
@@ -41,6 +43,9 @@ BEGIN_NAMESPACE_OPENDAQ
  * The nested config objects are created with the config and never replaced.
  * The `Streaming` child object holds the streaming options.
  * It exists only for Mirrored and Unspecified Device types.
+ * The `TransportConfig` child object lists the Device type's transport options that its server capability also lists, in the type's order.
+ * Without server capabilities, it lists all of the type's options.
+ * It exists only when at least one option is listed.
  */
 DECLARE_OPENDAQ_INTERFACE(IAddDeviceConfig, IBaseObject)
 {
@@ -94,6 +99,12 @@ DECLARE_OPENDAQ_INTERFACE(IAddDeviceConfig, IBaseObject)
      * @param[out] config The authentication config, or null when the Device type supports no authentication method
      */
     virtual ErrCode INTERFACE_FUNC getAuthenticationConfig(IAuthenticationConfig** config) = 0;
+
+    /*!
+     * @brief Gets the transport config used when adding the device.
+     * @param[out] config The transport config, or null when the config has no `TransportConfig` child object
+     */
+    virtual ErrCode INTERFACE_FUNC getTransportConfig(IAddTransportConfig** config) = 0;
 };
 
 /*!@}*/
