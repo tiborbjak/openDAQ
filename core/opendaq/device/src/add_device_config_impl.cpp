@@ -34,7 +34,8 @@ DictPtr<Int, IString> addressTypeNames()
 
 AddDeviceConfigImpl::AddDeviceConfigImpl(const DeviceTypePtr& deviceType,
                                          const DictPtr<IString, IStreamingType>& streamingTypes,
-                                         Bool scanOnAdd)
+                                         Bool scanOnAdd,
+                                         const ListPtr<IServerCapability>& capabilities)
     : AddDeviceConfigImpl(deviceType, Partial())
 {
     Super::addProperty(StringPropertyBuilder(add_device_config::DeviceType, deviceType.getId()).setReadOnly(true).build());
@@ -48,7 +49,10 @@ AddDeviceConfigImpl::AddDeviceConfigImpl(const DeviceTypePtr& deviceType,
     if (!takesStreamings(deviceType))
         return;
 
-    const auto options = createWithImplementation<IAddStreamingOptions, AddStreamingOptionsImpl>(streamingTypes);
+    const auto listedTypes = (streamingTypes.assigned() && capabilities.assigned() && capabilities.getCount() > 0)
+                                 ? getAdvertisedStreamingTypes(capabilities, streamingTypes)
+                                 : streamingTypes;
+    const auto options = createWithImplementation<IAddStreamingOptions, AddStreamingOptionsImpl>(listedTypes, capabilities);
     Super::addProperty(ObjectProperty(add_device_config::Streaming, options));
 }
 
@@ -302,9 +306,10 @@ bool AddDeviceConfigImpl::takesStreamings(const DeviceTypePtr& deviceType)
 extern "C" ErrCode PUBLIC_EXPORT createAddDeviceConfig(IAddDeviceConfig** objTmp,
                                                        IDeviceType* deviceType,
                                                        IDict* streamingTypes,
-                                                       Bool scanOnAdd)
+                                                       Bool scanOnAdd,
+                                                       IList* capabilities)
 {
-    return daq::createObject<IAddDeviceConfig, AddDeviceConfigImpl>(objTmp, deviceType, streamingTypes, scanOnAdd);
+    return daq::createObject<IAddDeviceConfig, AddDeviceConfigImpl>(objTmp, deviceType, streamingTypes, scanOnAdd, capabilities);
 }
 
 extern "C" ErrCode PUBLIC_EXPORT createBoundAddDeviceConfig(IAddDeviceConfig** objTmp,

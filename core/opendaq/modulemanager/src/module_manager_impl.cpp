@@ -1526,9 +1526,7 @@ AddDeviceConfigPtr ModuleManagerImpl::createAddDeviceConfigForType(const DeviceT
                                                                    const ListPtr<IServerCapability>& capabilities,
                                                                    const DictPtr<IString, IStreamingType>& streamingTypes) const
 {
-    const auto candidates = (capabilities.getCount() > 0) ? getAdvertisedStreamingTypes(capabilities, streamingTypes) : streamingTypes;
-    const auto listedTypes = getListableStreamingTypes(candidates, loggerComponent);
-    return AddDeviceConfig(deviceType, listedTypes, scanOnAdd);
+    return AddDeviceConfig(deviceType, getListableStreamingTypes(streamingTypes, loggerComponent), scanOnAdd, capabilities);
 }
 
 ErrCode ModuleManagerImpl::createBoundAddDeviceConfig(IAddDeviceConfig** config,

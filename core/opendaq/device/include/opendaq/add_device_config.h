@@ -104,17 +104,19 @@ DECLARE_OPENDAQ_INTERFACE(IAddDeviceConfig, IBaseObject)
  * @{
  */
 
+// [templateType(capabilities, IServerCapability)]
 // [templateType(streamingTypes, IString, IStreamingType)]
 /*!
  * @brief Creates an add device config with the default config of the Device type.
- * @retval OPENDAQ_ERR_INVALIDPARAMETER when the Device type is Mirrored or Unspecified and a Streaming type ID is reserved.
+ * @retval OPENDAQ_ERR_INVALIDPARAMETER when the Device type is Mirrored or Unspecified and a listed Streaming type ID is reserved.
  */
 //[factory(Hide)]
 OPENDAQ_DECLARE_CLASS_FACTORY(
     LIBRARY_FACTORY, AddDeviceConfig,
     IDeviceType*, deviceType,
     IDict*, streamingTypes,
-    Bool, scanOnAdd
+    Bool, scanOnAdd,
+    IList*, capabilities
 )
 
 /*!@}*/
