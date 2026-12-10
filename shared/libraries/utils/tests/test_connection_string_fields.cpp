@@ -10,25 +10,27 @@ class ConnectionStringFieldsTest : public testing::Test
 protected:
     static ConnectionStringFields hostFields()
     {
-        return {"daq.nd", AddressKind::Hostname, "device.local", 7420, "/path", {{"a", "1"}, {"b", "2"}}};
+        return {"daq.nd", "", AddressKind::Hostname, "device.local", 7420, "/path", {{"a", "1"}, {"b", "2"}}};
     }
 };
 
 TEST_F(ConnectionStringFieldsTest, RoundTrip)
 {
     const std::vector<std::pair<std::string, ConnectionStringFields>> cases = {
-        {"daq.nd://device.local", {"daq.nd", AddressKind::Hostname, "device.local", std::nullopt, "", {}}},
+        {"daq.nd://device.local", {"daq.nd", "", AddressKind::Hostname, "device.local", std::nullopt, "", {}}},
         {"daq.nd://device.local:7420/path?a=1&b=2", hostFields()},
-        {"daq.nd://device.local:0", {"daq.nd", AddressKind::Hostname, "device.local", 0, "", {}}},
-        {"daq.nd://device.local?a=", {"daq.nd", AddressKind::Hostname, "device.local", std::nullopt, "", {{"a", ""}}}},
+        {"daq.nd://device.local:0", {"daq.nd", "", AddressKind::Hostname, "device.local", 0, "", {}}},
+        {"daq.nd://device.local?a=", {"daq.nd", "", AddressKind::Hostname, "device.local", std::nullopt, "", {{"a", ""}}}},
         {"daq.nd://device.local?a%26b=%3D%25%20%C3%A9,/",
-         {"daq.nd", AddressKind::Hostname, "device.local", std::nullopt, "", {{"a&b", "=% \xC3\xA9,/"}}}},
-        {"daqref://device0", {"daqref", AddressKind::Hostname, "device0", std::nullopt, "", {}}},
-        {"daq.lt://192.168.1.10:65535/path?a=1", {"daq.lt", AddressKind::IPv4, "192.168.1.10", 65535, "/path", {{"a", "1"}}}},
-        {"daq.opcua://[fe80::1%eth0]", {"daq.opcua", AddressKind::IPv6, "fe80::1%eth0", std::nullopt, "", {}}},
-        {"daq.opcua://[fe80::1%eth0]:4840/path?a=1", {"daq.opcua", AddressKind::IPv6, "fe80::1%eth0", 4840, "/path", {{"a", "1"}}}},
-        {"daq.opcua://[::1]/path", {"daq.opcua", AddressKind::IPv6, "::1", std::nullopt, "/path", {}}},
-        {"daq://192.168.1.10:7420/path?a=1", {"daq", AddressKind::Smart, "192.168.1.10", 7420, "/path", {{"a", "1"}}}},
+         {"daq.nd", "", AddressKind::Hostname, "device.local", std::nullopt, "", {{"a&b", "=% \xC3\xA9,/"}}}},
+        {"daqref://device0", {"daqref", "", AddressKind::Hostname, "device0", std::nullopt, "", {}}},
+        {"daq.lt://192.168.1.10:65535/path?a=1", {"daq.lt", "", AddressKind::IPv4, "192.168.1.10", 65535, "/path", {{"a", "1"}}}},
+        {"daq.opcua://[fe80::1%eth0]", {"daq.opcua", "", AddressKind::IPv6, "fe80::1%eth0", std::nullopt, "", {}}},
+        {"daq.opcua://[fe80::1%eth0]:4840/path?a=1", {"daq.opcua", "", AddressKind::IPv6, "fe80::1%eth0", 4840, "/path", {{"a", "1"}}}},
+        {"daq.opcua://[::1]/path", {"daq.opcua", "", AddressKind::IPv6, "::1", std::nullopt, "/path", {}}},
+        {"daq://192.168.1.10:7420/path?a=1", {"daq", "", AddressKind::Smart, "192.168.1.10", 7420, "/path", {{"a", "1"}}}},
+        {"daq+wss://192.168.1.10:7420", {"daq", "wss", AddressKind::Smart, "192.168.1.10", 7420, "", {}}},
+        {"daq.nd+tls://device.local", {"daq.nd", "tls", AddressKind::Hostname, "device.local", std::nullopt, "", {}}},
     };
 
     for (const auto& [connectionString, expected] : cases)
@@ -45,6 +47,9 @@ TEST_F(ConnectionStringFieldsTest, ParseErrors)
     const std::vector<std::string> malformed = {
         "device.local",
         "://device.local",
+        "+wss://device.local",
+        "daq+://device.local",
+        "daq+wss+tls://device.local",
         "daq.nd://",
         "daq.nd://[fe80::1",
         "daq.nd://[]",
@@ -90,6 +95,9 @@ TEST_F(ConnectionStringFieldsTest, ToStringErrors)
     const std::vector<std::pair<std::string, Change>> changes = {
         {"empty prefix", [](ConnectionStringFields& fields) { fields.prefix = ""; }},
         {"prefix with \"://\"", [](ConnectionStringFields& fields) { fields.prefix = "daq.nd://x"; }},
+        {"prefix with '+'", [](ConnectionStringFields& fields) { fields.prefix = "daq.nd+tls"; }},
+        {"transport option with '+'", [](ConnectionStringFields& fields) { fields.transportOption = "wss+tls"; }},
+        {"transport option with \"://\"", [](ConnectionStringFields& fields) { fields.transportOption = "wss://x"; }},
         {"empty address", [](ConnectionStringFields& fields) { fields.address = ""; }},
         {"address with '/'", [](ConnectionStringFields& fields) { fields.address = "device/local"; }},
         {"address with '?'", [](ConnectionStringFields& fields) { fields.address = "device?local"; }},

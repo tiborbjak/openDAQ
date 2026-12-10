@@ -36,12 +36,13 @@ enum class AddressKind
     Smart
 };
 
-// prefix://address[:port][/path][?key=value&...]
+// prefix[+transportOption]://address[:port][/path][?key=value&...]
 // Option keys and values are percent-encoded in the connection string and held decoded.
 // toString encodes only '%', '&', '=', '?', '#', spaces, control and non-ASCII characters.
 struct ConnectionStringFields
 {
     std::string prefix;
+    std::string transportOption;
     AddressKind addressKind = AddressKind::Hostname;
     std::string address;
     std::optional<uint16_t> port;

@@ -76,9 +76,19 @@ ConnectionStringFields ConnectionStringFields::parse(const std::string& connecti
     const auto separator = connectionString.find("://");
     if (separator == std::string::npos)
         throw malformed("missing \"://\"");
-    fields.prefix = connectionString.substr(0, separator);
+    const std::string scheme = connectionString.substr(0, separator);
+    const auto plus = scheme.find('+');
+    fields.prefix = scheme.substr(0, plus);
     if (fields.prefix.empty())
         throw malformed("empty prefix");
+    if (plus != std::string::npos)
+    {
+        fields.transportOption = scheme.substr(plus + 1);
+        if (fields.transportOption.empty())
+            throw malformed("empty transport option");
+        if (fields.transportOption.find('+') != std::string::npos)
+            throw malformed("more than one '+'");
+    }
 
     std::string rest = connectionString.substr(separator + 3);
 
@@ -199,8 +209,10 @@ std::string ConnectionStringFields::toString() const
 
     if (prefix.empty())
         throw invalidFields("empty prefix");
-    if (prefix.find("://") != std::string::npos)
-        throw invalidFields("prefix contains \"://\"");
+    if (prefix.find("://") != std::string::npos || prefix.find('+') != std::string::npos)
+        throw invalidFields("prefix contains \"://\" or '+'");
+    if (transportOption.find("://") != std::string::npos || transportOption.find('+') != std::string::npos)
+        throw invalidFields("transport option contains \"://\" or '+'");
 
     if (address.empty())
         throw invalidFields("empty address");
@@ -235,7 +247,10 @@ std::string ConnectionStringFields::toString() const
     if (path.find('?') != std::string::npos)
         throw invalidFields("path contains '?'");
 
-    std::string result = prefix + "://" + formatAddress();
+    std::string result = prefix;
+    if (!transportOption.empty())
+        result += "+" + transportOption;
+    result += "://" + formatAddress();
     if (port)
         result += ":" + std::to_string(*port);
     result += path;
@@ -285,8 +300,8 @@ bool operator==(const ConnectionStringFields& lhs, const ConnectionStringFields&
         return options;
     };
 
-    return lhs.prefix == rhs.prefix && lhs.addressKind == rhs.addressKind && lhs.address == rhs.address && lhs.port == rhs.port &&
-           lhs.path == rhs.path && sorted(lhs.options) == sorted(rhs.options);
+    return lhs.prefix == rhs.prefix && lhs.transportOption == rhs.transportOption && lhs.addressKind == rhs.addressKind &&
+           lhs.address == rhs.address && lhs.port == rhs.port && lhs.path == rhs.path && sorted(lhs.options) == sorted(rhs.options);
 }
 
 bool operator!=(const ConnectionStringFields& lhs, const ConnectionStringFields& rhs)
@@ -312,8 +327,8 @@ std::ostream& operator<<(std::ostream& stream, const ConnectionStringFields& fie
         return "Unknown";
     };
 
-    stream << "{prefix: \"" << fields.prefix << "\", addressKind: " << addressKindName(fields.addressKind) << ", address: \""
-           << fields.address << "\", port: ";
+    stream << "{prefix: \"" << fields.prefix << "\", transportOption: \"" << fields.transportOption
+           << "\", addressKind: " << addressKindName(fields.addressKind) << ", address: \"" << fields.address << "\", port: ";
     if (fields.port)
         stream << *fields.port;
     else
