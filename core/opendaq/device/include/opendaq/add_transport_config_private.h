@@ -31,7 +31,7 @@ DECLARE_OPENDAQ_INTERFACE(IAddTransportConfigPrivate, IBaseObject)
 {
     /*!
      * @brief Tells whether the user wrote the port.
-     * @param[out] isSet True when the port was written and not cleared since
+     * @param[out] isSet True when the port is explicit
      */
     virtual ErrCode INTERFACE_FUNC isPortSet(Bool* isSet) = 0;
 };

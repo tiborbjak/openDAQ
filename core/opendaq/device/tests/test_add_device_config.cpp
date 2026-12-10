@@ -2,6 +2,7 @@
 #include <opendaq/add_component_config_factory.h>
 #include <opendaq/add_device_config_private_ptr.h>
 #include <opendaq/add_streaming_config_private_ptr.h>
+#include <opendaq/add_transport_config_private_ptr.h>
 #include <opendaq/add_streaming_options_impl.h>
 #include <opendaq/authentication_method_factory.h>
 #include <opendaq/add_device_config_legacy.h>
@@ -175,11 +176,21 @@ TEST_F(AddDeviceConfigTest, TransportConfigListsTypeOptionsTheCapabilityLists)
     ASSERT_EQ(transportConfig.getPort(), 8421);
 }
 
-TEST_F(AddDeviceConfigTest, NoTransportConfigWithoutTransportOptionTheCapabilityLists)
+TEST_F(AddDeviceConfigTest, TransportConfigListsAllTypeOptionsWithoutMatchingCapabilityOptions)
 {
-    const auto capabilities = List<IServerCapability>(ServerCapability("dev", "dev", ProtocolType::Configuration).setPrefix("dev"));
-    const auto config = AddDeviceConfig(createDeviceTypeWithTransportOptions(typeTransportOptions()), nullptr, true, capabilities);
-    ASSERT_FALSE(config.getTransportConfig().assigned());
+    const auto deviceType = createDeviceTypeWithTransportOptions(typeTransportOptions());
+    const auto capabilityWithoutOptions =
+        List<IServerCapability>(ServerCapability("dev", "dev", ProtocolType::Configuration).setPrefix("dev"));
+    const auto otherPrefixOnly =
+        List<IServerCapability>(createCapability("other", TransportOptionsById({TestTransportOption("plain", 1)})));
+    const auto capabilityWithOtherOptions =
+        List<IServerCapability>(createCapability("dev", TransportOptionsById({TestTransportOption("wss", 8414)})));
+
+    for (const auto& capabilities : {capabilityWithoutOptions, otherPrefixOnly, capabilityWithOtherOptions})
+    {
+        const auto transportConfig = AddDeviceConfig(deviceType, nullptr, true, capabilities).getTransportConfig();
+        ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
+    }
 }
 
 // The remote mark of an add made by a remote client is kept only by the config it was set on
@@ -601,6 +612,44 @@ TEST_F(AddDeviceConfigTest, BindFallsBackToTransportOptionTheCapabilityLists)
     ASSERT_EQ(transportConfig.getPort(), 8421);
 }
 
+TEST_F(AddDeviceConfigTest, BindKeepsTransportOptionWithSetPortTheCapabilityDoesNotList)
+{
+    const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", createDeviceTypeWithTransportOptions(typeTransportOptions())}});
+    const auto config = AddDeviceConfig(deviceTypes.get("dev"), nullptr, true);
+    config.getTransportConfig().setTransportOption("ws-tls");
+    config.getTransportConfig().setPort(9000);
+
+    const auto plainOnly = List<IServerCapability>(createCapability("dev", TransportOptionsById({TestTransportOption("plain", 8420)})));
+    const auto transportConfig = config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, nullptr, plainOnly).getTransportConfig();
+    ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
+    ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(transportConfig.getPort(), 9000);
+}
+
+TEST_F(AddDeviceConfigTest, BindUnsetsTransportPortEqualToCapabilityPort)
+{
+    const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", createDeviceTypeWithTransportOptions(typeTransportOptions())}});
+    const auto config = AddDeviceConfig(deviceTypes.get("dev"), nullptr, true);
+    config.getTransportConfig().setTransportOption("ws-tls");
+    config.getTransportConfig().setPort(8421);
+
+    const auto capabilities = List<IServerCapability>(
+        createCapability("dev", TransportOptionsById({TestTransportOption("plain", 8420), TestTransportOption("ws-tls", 8421)})));
+    const auto transportConfig = config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, nullptr, capabilities).getTransportConfig();
+    transportConfig.setTransportOption("plain");
+    ASSERT_EQ(transportConfig.getPort(), 8420);
+    ASSERT_TRUE(config.getTransportConfig().asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto otherType = createDeviceTypeWithTransportOptions(TransportOptionsById({TestTransportOption("wss", 7414)}));
+    const auto unknownOption = AddDeviceConfig(otherType, nullptr, true);
+    unknownOption.getTransportConfig().setPort(8414);
+    const auto withUnknown = List<IServerCapability>(
+        createCapability("dev", TransportOptionsById({TestTransportOption("plain", 8420), TestTransportOption("wss", 8414)})));
+    const auto fallback = unknownOption.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, nullptr, withUnknown).getTransportConfig();
+    ASSERT_EQ(fallback.getTransportOption().getId(), "plain");
+    ASSERT_EQ(fallback.getPort(), 8420);
+}
+
 TEST_F(AddDeviceConfigTest, BindSaveFormLoadsStreamingTransportSelection)
 {
     const auto deviceTypes = Dict<IString, IDeviceType>({{"dev", createDeviceType(DeviceKind::Mirrored)}});
@@ -614,6 +663,14 @@ TEST_F(AddDeviceConfigTest, BindSaveFormLoadsStreamingTransportSelection)
     const auto transportConfig = bound.getStreamingOptions().getStreamingConfig().getTransportConfig();
     ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
     ASSERT_EQ(transportConfig.getPort(), 9000);
+
+    const auto plainOnly =
+        List<IServerCapability>(createCapability("a", TransportOptionsById({TestTransportOption("plain", 8420)}), ProtocolType::Streaming));
+    const auto boundToCapability = config.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, streamingTypes, plainOnly);
+    const auto keptTransportConfig = boundToCapability.getStreamingOptions().getStreamingConfig().getTransportConfig();
+    ASSERT_EQ(keptTransportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
+    ASSERT_EQ(keptTransportConfig.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(keptTransportConfig.getPort(), 9000);
 }
 
 TEST_F(AddDeviceConfigTest, BindSaveFormTakesUnsetScanOnAddFromCaller)

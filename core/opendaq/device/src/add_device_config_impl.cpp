@@ -161,9 +161,20 @@ ErrCode AddDeviceConfigImpl::bind(IDict* deviceTypes, IDict* streamingTypes, ILi
 
     return daqTry([&]
     {
+        const PropertyObjectPtr source = objPtr.asPtr<IPropertyObjectInternal>(true).clone();
+        const auto capabilityOptions = getCapabilityTransportOptions(capabilities, deviceType.getConnectionStringPrefix());
+        nested_transport_config::followCapabilityPort(source, capabilityOptions);
+        if (const auto streamingOptions = source.asPtr<IAddDeviceConfig>().getStreamingOptions(); streamingOptions.assigned())
+            for (const auto& [_, streamingConfig] : streamingOptions.getAvailableStreamingConfigs())
+                if (streamingConfig.assigned())
+                {
+                    const StringPtr prefix = streamingConfig.getStreamingType().getConnectionStringPrefix();
+                    nested_transport_config::followCapabilityPort(streamingConfig, getCapabilityTransportOptions(capabilities, prefix));
+                }
+
         // A JSON round trip through the save form reuses the bind of a saved config instead of a separate copy path.
         const auto serializer = JsonSerializer();
-        checkErrorInfo(serializeForUpdate(serializer));
+        checkErrorInfo(source.asPtr<IUpdatable>()->serializeForUpdate(serializer));
 
         const Bool scanOnAddDefault = objPtr.getProperty(add_device_config::ScanOnAdd).getDefaultValue();
         AddDeviceConfigPtr config;
