@@ -559,6 +559,7 @@ public:
         createdConnectionStrings.pushBack(paramsPtr.getConnectionString());
         createdConfigs.pushBack(paramsPtr.getConfig());
         lastLoginParameters = paramsPtr.getLoginParameters();
+        lastTransportOption = paramsPtr.getTransportOption();
         if (returnDevices)
             *device = createWithImplementation<IDevice, ScanTestDevice>(NullContext(), nullptr, String("dev")).detach();
         return OPENDAQ_SUCCESS;
@@ -570,6 +571,7 @@ public:
         *streaming = nullptr;
         createdConnectionStrings.pushBack(paramsPtr.getConnectionString());
         createdConfigs.pushBack(paramsPtr.getConfig());
+        lastTransportOption = paramsPtr.getTransportOption();
         return OPENDAQ_SUCCESS;
     }
 
@@ -618,6 +620,7 @@ public:
     bool failDeviceTypes = false;
     bool returnDevices = false;
     LoginParametersPtr lastLoginParameters;
+    TransportOptionPtr lastTransportOption;
 };
 
 class ModuleManagerTypesTest : public ModuleManagerTest
@@ -1253,8 +1256,9 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceParsesConnectionString)
     const ModuleManagerUtilsPtr utils = manager;
     const auto parent = Component(NullContext(), nullptr, "parent");
 
-    utils.createDevice("extdev+ws-tls://x:7421/path", parent);
+    utils.createDevice("extdev://x:7421/path?Port=1", parent);
     ASSERT_EQ(module->createdConnectionStrings, List<IString>("extdev://x:7421/path"));
+    ASSERT_FALSE(module->lastTransportOption.assigned());
 
     ASSERT_THROW(utils.createDevice("extdev://x?Port", parent), InvalidParameterException);
     ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
@@ -1337,10 +1341,17 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDevic
         return device.asPtr<IComponentPrivate>(true).getComponentConfig().asPtr<IAddDeviceConfig>().getTransportConfig();
     };
 
+    const auto lastConnectionString = [&] { return module->createdConnectionStrings[module->createdConnectionStrings.getCount() - 1]; };
+
     ASSERT_EQ(storedTransportConfig("tlsdev+ws-tls://x").getTransportOption().getId(), "ws-tls");
-    ASSERT_EQ(module->createdConnectionStrings[module->createdConnectionStrings.getCount() - 1], "tlsdev://x");
+    ASSERT_EQ(lastConnectionString(), "tlsdev://x");
+    ASSERT_EQ(module->lastTransportOption.getId(), "ws-tls");
+    ASSERT_EQ(module->lastTransportOption.getPort(), 7421);
 
     ASSERT_EQ(storedTransportConfig("tlsdev://x:7500", create(deviceInfo("tlsdev://"))).getPort(), 7500);
+    ASSERT_EQ(lastConnectionString(), "tlsdev://x");
+    ASSERT_EQ(module->lastTransportOption.getId(), "plain");
+    ASSERT_EQ(module->lastTransportOption.getPort(), 7500);
 
     const auto addConfig = create(deviceInfo("tlsdev://"));
     addConfig.getTransportConfig().setTransportOption("ws-tls");
@@ -1392,6 +1403,13 @@ TEST_F(ModuleManagerAddConfigTest, CreateStreamingConfig)
     ASSERT_EQ(PropertyObjectPtr(module->createdConfigs[0]).getPropertyValue("Port"), 1);
     ASSERT_EQ(PropertyObjectPtr(module->createdConfigs[1]).getPropertyValue("Port"), 2);
     ASSERT_EQ(PropertyObjectPtr(module->createdConfigs[2]).getPropertyValue("Port"), 7420);
+    ASSERT_FALSE(module->lastTransportOption.assigned());
+
+    module->addStreamingType("tlsstr", nullptr, streamingConfig(), typeTransportOptions());
+    utils.createStreaming("tlsstr://d", nullptr, nullptr);
+    ASSERT_EQ(module->createdConnectionStrings[3], "tlsstr://d");
+    ASSERT_EQ(module->lastTransportOption.getId(), "plain");
+    ASSERT_EQ(module->lastTransportOption.getPort(), 7420);
 
     StreamingPtr streaming;
     ASSERT_EQ(utils->createStreaming(&streaming, String("mockstr://a"), addStreamingConfig.asPtr<IPropertyObject>(), nullptr),
