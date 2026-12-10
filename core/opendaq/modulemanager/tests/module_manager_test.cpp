@@ -16,6 +16,8 @@
 #include <opendaq/device_info_factory.h>
 #include <opendaq/module_manager_utils_ptr.h>
 #include <opendaq/add_streaming_options_ptr.h>
+#include <opendaq/add_transport_config_private_ptr.h>
+#include <opendaq/authentication_method_factory.h>
 #include <opendaq/streaming_type_utils.h>
 #include <opendaq/device_info_internal_ptr.h>
 #include <opendaq/device_impl.h>
@@ -556,6 +558,7 @@ public:
         const auto paramsPtr = ConnectionParamsPtr::Borrow(params);
         createdConnectionStrings.pushBack(paramsPtr.getConnectionString());
         createdConfigs.pushBack(paramsPtr.getConfig());
+        lastLoginParameters = paramsPtr.getLoginParameters();
         if (returnDevices)
             *device = createWithImplementation<IDevice, ScanTestDevice>(NullContext(), nullptr, String("dev")).detach();
         return OPENDAQ_SUCCESS;
@@ -614,6 +617,7 @@ public:
     ListPtr<IDeviceInfo> availableDevices = List<IDeviceInfo>();
     bool failDeviceTypes = false;
     bool returnDevices = false;
+    LoginParametersPtr lastLoginParameters;
 };
 
 class ModuleManagerTypesTest : public ModuleManagerTest
@@ -1294,6 +1298,82 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceStoresAuto)
     const auto stored = storedConfig(config);
     ASSERT_EQ(stored.getStreamingOptions().getStreamingType(), streaming_selection::Auto);
     ASSERT_TRUE(listed(stored).empty());
+}
+
+TEST_F(ModuleManagerAddConfigTest, DISABLED_CreateDeviceSuppliesCredentialsOfConnectionString)
+{
+    auto config = PropertyObject();
+    config.addProperty(StringProperty("Username", ""));
+    config.addProperty(StringProperty("Password", ""));
+    module->deviceTypes.set("authdev",
+                            DeviceTypeBuilder()
+                                .setId("authdev")
+                                .setName("authdev")
+                                .setConnectionStringPrefix("authdev")
+                                .setDefaultConfig(config)
+                                .addAuthenticationMethod(StandardAnonymousAuthenticationMethod())
+                                .addAuthenticationMethod(StandardUserNamePasswordAuthenticationMethod())
+                                .build());
+
+    const ModuleManagerUtilsPtr utils = manager;
+    utils.createDevice("authdev://x?Username=user&Password=pass", Component(NullContext(), nullptr, "parent"));
+
+    const auto loginParameters = module->lastLoginParameters;
+    ASSERT_EQ(loginParameters.getAuthenticationMethod().getId(), StandardUserNamePasswordId);
+    ASSERT_EQ(loginParameters.getCredentials().get("UserName"), "user");
+    ASSERT_EQ(loginParameters.getCredentials().get("Password"), "pass");
+}
+
+TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDeviceConfig)
+{
+    module->addDeviceType("tlsdev", nullptr, DeviceKind::Adapter, typeTransportOptions());
+    module->returnDevices = true;
+
+    const ModuleManagerUtilsPtr utils = manager;
+    const auto parent = Component(NullContext(), nullptr, "parent");
+    const auto storedTransportConfig = [&](const StringPtr& connectionString, const AddDeviceConfigPtr& config = nullptr)
+    {
+        const auto device = utils.createDevice(connectionString, parent, config);
+        return device.asPtr<IComponentPrivate>(true).getComponentConfig().asPtr<IAddDeviceConfig>().getTransportConfig();
+    };
+
+    ASSERT_EQ(storedTransportConfig("tlsdev+ws-tls://x").getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(module->createdConnectionStrings[module->createdConnectionStrings.getCount() - 1], "tlsdev://x");
+
+    ASSERT_EQ(storedTransportConfig("tlsdev://x:7500", create(deviceInfo("tlsdev://"))).getPort(), 7500);
+
+    const auto addConfig = create(deviceInfo("tlsdev://"));
+    addConfig.getTransportConfig().setTransportOption("ws-tls");
+    const auto overridden = storedTransportConfig("tlsdev://x:7500", addConfig);
+    ASSERT_EQ(overridden.getTransportOption().getId(), "plain");
+    ASSERT_EQ(overridden.getPort(), 7500);
+    ASSERT_FALSE(addConfig.getConnectionString().assigned());
+
+    const auto advertised = TransportOptionsById({TestTransportOption("plain", 7420), TestTransportOption("ws-tls", 8421)});
+    const auto capability = ServerCapability("tlsdev0", "tlsdev0", cfg)
+                                .setPrefix("tlsdev")
+                                .setConnectionString("tlsdev://y:7420")
+                                .setAvailableTransportOptions(advertised);
+    const auto info = DeviceInfo("tlsdev://y:7420");
+    info.asPtr<IDeviceInfoInternal>().addServerCapability(capability);
+    module->availableDevices.pushBack(info);
+
+    const auto discovered = storedTransportConfig("tlsdev+ws-tls://y:7420");
+    ASSERT_EQ(discovered.getPort(), 8421);
+    ASSERT_FALSE(discovered.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto discoveredWithoutOption = storedTransportConfig("tlsdev://y:7420");
+    ASSERT_EQ(discoveredWithoutOption.getTransportOption().getId(), "plain");
+    ASSERT_FALSE(discoveredWithoutOption.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto withoutOptionsInfo = DeviceInfo("extdev://z:7500");
+    withoutOptionsInfo.asPtr<IDeviceInfoInternal>().addServerCapability(
+        ServerCapability("extdev0", "extdev0", cfg).setPrefix("extdev").setConnectionString("extdev://z:7500"));
+    module->availableDevices.pushBack(withoutOptionsInfo);
+
+    const auto device = utils.createDevice("extdev://z:7500", parent);
+    const AddDeviceConfigPtr stored = device.asPtr<IComponentPrivate>(true).getComponentConfig();
+    ASSERT_EQ(stored.getConnectionString(), "extdev://z:7500");
 }
 
 TEST_F(ModuleManagerAddConfigTest, CreateStreamingConfig)
