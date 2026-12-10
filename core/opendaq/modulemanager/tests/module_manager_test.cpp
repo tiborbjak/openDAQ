@@ -846,16 +846,16 @@ TEST_F(ModuleManagerTypesTest, DeviceKindChecksParent)
         return errCode;
     };
 
-    ASSERT_EQ(create("rootdev://", parent), OPENDAQ_ERR_INVALIDPARAMETER);
-    ASSERT_EQ(create("extdev://", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
-    ASSERT_EQ(create("mirdev://", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
+    ASSERT_EQ(create("rootdev://x", parent), OPENDAQ_ERR_INVALIDPARAMETER);
+    ASSERT_EQ(create("extdev://x", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
+    ASSERT_EQ(create("mirdev://x", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
     ASSERT_EQ(lib.impl->createdConnectionStrings.getCount(), 0u);
 
-    ASSERT_EQ(create("rootdev://", nullptr), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("extdev://", parent), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("mirdev://", parent), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("unspecdev://", nullptr), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("unspecdev://", parent), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("rootdev://x", nullptr), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("extdev://x", parent), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("mirdev://x", parent), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("unspecdev://x", nullptr), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("unspecdev://x", parent), OPENDAQ_SUCCESS);
     ASSERT_EQ(lib.impl->createdConnectionStrings.getCount(), 5u);
 }
 
@@ -1242,6 +1242,18 @@ TEST_F(ModuleManagerAddConfigTest, CreateDevicePassesBoundTypeConfigWithOptions)
     ASSERT_EQ(typeConfig.getPropertyValue("Host"), "configured");
     ASSERT_EQ(typeConfig.getPropertyValue("Port"), 1234);
     ASSERT_EQ(config.getTypeConfig().getPropertyValue("Port"), 7420);
+}
+
+TEST_F(ModuleManagerAddConfigTest, CreateDeviceParsesConnectionString)
+{
+    const ModuleManagerUtilsPtr utils = manager;
+    const auto parent = Component(NullContext(), nullptr, "parent");
+
+    utils.createDevice("extdev+ws-tls://x:7421/path", parent);
+    ASSERT_EQ(module->createdConnectionStrings, List<IString>("extdev://x:7421/path"));
+
+    ASSERT_THROW(utils.createDevice("extdev://x?Port", parent), InvalidParameterException);
+    ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
 }
 
 TEST_F(ModuleManagerAddConfigTest, CreateDeviceResolvesSmartForConfigType)
