@@ -114,6 +114,20 @@ TypePtr FindTypeByPrefix(const Types& types, const StringPtr& prefix)
     return nullptr;
 }
 
+// The connection string of an add config that has one takes the place of the given one, which then has to be empty
+template <typename AddConfigPtr>
+StringPtr SelectConnectionString(const StringPtr& connectionString, const AddConfigPtr& addConfig)
+{
+    const StringPtr configConnectionString = addConfig.assigned() ? addConfig.getConnectionString() : nullptr;
+    if (!configConnectionString.assigned())
+        return connectionString;
+    if (connectionString.assigned() && connectionString.getLength() > 0)
+    {
+        DAQ_THROW_EXCEPTION(InvalidParameterException, "A connection string can't be given with an add config that has one");
+    }
+    return configConnectionString;
+}
+
 ModuleManagerImpl::ModuleManagerImpl(const BaseObjectPtr& path, const CredentialProviderPtr& credentialProvider)
     : authenticatedModulesOnly(false)
     , moduleAuthenticator(nullptr)
@@ -805,14 +819,13 @@ DictPtr<IString, IString> ModuleManagerImpl::resolveCredentials(const Authentica
 
 ErrCode ModuleManagerImpl::createDevice(IDevice** device, IString* connectionString, IComponent* parent, IPropertyObject* config)
 {
-    OPENDAQ_PARAM_NOT_NULL(connectionString);
     OPENDAQ_PARAM_NOT_NULL(device);
     *device = nullptr;
 
     DevicePtr devicePtr;
     const ErrCode errCode = wrapHandlerReturn(this, &ModuleManagerImpl::onCreateDevice, devicePtr, connectionString, parent, config);
-    OPENDAQ_RETURN_IF_FAILED(
-        errCode, fmt::format("Failed to create device from connection string '{}' and config", StringPtr::Borrow(connectionString)));
+    const StringPtr connectionStringPtr = connectionString ? StringPtr::Borrow(connectionString) : StringPtr("");
+    OPENDAQ_RETURN_IF_FAILED(errCode, fmt::format("Failed to create device from connection string '{}' and config", connectionStringPtr));
 
     *device = devicePtr.detach();
     return errCode;
@@ -822,8 +835,15 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
                                             const ComponentPtr& parent,
                                             const PropertyObjectPtr& inputConfig)
 {
+    const auto inputAddDeviceConfig = inputConfig.asPtrOrNull<IAddDeviceConfig>(true);
+    const StringPtr inputConnectionString = SelectConnectionString(connectionString, inputAddDeviceConfig);
+    if (!inputConnectionString.assigned())
+    {
+        DAQ_THROW_EXCEPTION(ArgumentNullException, "Connection string is not set or empty");
+    }
+
     // Parse the connection string
-    const auto [pureConnectionString, connectionStringOptions] = SplitConnectionStringAndOptions(connectionString);
+    const auto [pureConnectionString, connectionStringOptions] = SplitConnectionStringAndOptions(inputConnectionString);
     auto connectionStringPtr = String(pureConnectionString);
     if (connectionStringPtr.getLength() == 0)
     {
@@ -840,7 +860,6 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
     checkErrorInfo(getAvailableStreamingTypes(&streamingTypes));
 
     // Scan for devices
-    const auto inputAddDeviceConfig = inputConfig.asPtrOrNull<IAddDeviceConfig>(true);
     const bool scanForDevices = inputAddDeviceConfig.assigned() ? static_cast<bool>(inputAddDeviceConfig.getScanOnAdd())
                                                                 : static_cast<bool>(getLegacyScanOnAdd(inputConfig, scanOnAdd));
     if (scanForDevices)
@@ -1677,18 +1696,14 @@ StreamingPtr ModuleManagerImpl::onCreateStreaming(const StringPtr& connectionStr
     DictPtr<IString, IStreamingType> streamingTypes;
     checkErrorInfo(getAvailableStreamingTypes(&streamingTypes));
 
-    // Turn the input into an add streaming config. No code below reads the input config.
-    const std::string prefix = getPrefixFromConnectionString(connectionString);
-    AddStreamingConfigPtr unboundAddStreamingConfig = config.asPtrOrNull<IAddStreamingConfig>(true);
-    if (!unboundAddStreamingConfig.assigned())
-    {
-        const auto streamingType = FindTypeByPrefix<StreamingTypePtr>(streamingTypes, prefix);
-        if (!streamingType.assigned())
-            return nullptr;
-        unboundAddStreamingConfig = fromLegacyAddStreamingConfig(config, streamingType);
-    }
+    const auto inputAddStreamingConfig = config.asPtrOrNull<IAddStreamingConfig>(true);
+    const StringPtr inputConnectionString = SelectConnectionString(connectionString, inputAddStreamingConfig);
+    const std::string prefix = getPrefixFromConnectionString(inputConnectionString);
 
-    const StreamingTypePtr configType = unboundAddStreamingConfig.getStreamingType();
+    const StreamingTypePtr configType = inputAddStreamingConfig.assigned() ? inputAddStreamingConfig.getStreamingType()
+                                                                           : FindTypeByPrefix<StreamingTypePtr>(streamingTypes, prefix);
+    if (!configType.assigned())
+        return nullptr;
     if (configType.getConnectionStringPrefix() != prefix)
     {
         DAQ_THROW_EXCEPTION(InvalidParameterException,
@@ -1705,6 +1720,22 @@ StreamingPtr ModuleManagerImpl::onCreateStreaming(const StringPtr& connectionStr
     if (owner.assigned())
         if (const DeviceInfoPtr ownerInfo = owner.getInfo(); ownerInfo.assigned())
             capabilities = ownerInfo.getServerCapabilities();
+
+    // Turn the input into an add streaming config. No code below reads the input config.
+    const auto toAddStreamingConfig = [&]() -> AddStreamingConfigPtr
+    {
+        if (inputAddStreamingConfig.assigned())
+            return inputAddStreamingConfig;
+
+        if (!config.assigned())
+            return AddStreamingConfig(configType, capabilities, inputConnectionString);
+
+        const auto legacyConfig = fromLegacyAddStreamingConfig(config, configType);
+        legacyConfig.asPtr<IAddStreamingConfigPrivate>().setConnectionString(inputConnectionString);
+        return legacyConfig;
+    };
+
+    const AddStreamingConfigPtr unboundAddStreamingConfig = toAddStreamingConfig();
 
     // Binding drops the supplied credentials, so they are taken before.
     const DictPtr<IString, IString> userCredentials = GetSuppliedCredential(unboundAddStreamingConfig);
@@ -1730,7 +1761,7 @@ StreamingPtr ModuleManagerImpl::onCreateStreaming(const StringPtr& connectionStr
 
         try
         {
-            const auto paramsBuilder = ConnectionParamsBuilder().setConnectionString(connectionString).setConfig(streamingTypeConfig);
+            const auto paramsBuilder = ConnectionParamsBuilder().setConnectionString(inputConnectionString).setConfig(streamingTypeConfig);
             if (authenticationConfig.assigned())
             {
                 StringPtr manufacturer, serialNumber, model, displayName;
@@ -1746,7 +1777,7 @@ StreamingPtr ModuleManagerImpl::onCreateStreaming(const StringPtr& connectionStr
                 }
 
                 const auto credentialRequest = CredentialRequestBuilder()
-                                                   .setConnectionString(module.getCanonicalConnectionString(connectionString))
+                                                   .setConnectionString(module.getCanonicalConnectionString(inputConnectionString))
                                                    .setManufacturer(manufacturer)
                                                    .setSerialNumber(serialNumber)
                                                    .setModel(model)
