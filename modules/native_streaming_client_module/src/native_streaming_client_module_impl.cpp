@@ -15,6 +15,7 @@
 #include <boost/uuid/uuid_io.hpp>
 #include <config_protocol/config_protocol_client.h>
 #include <opendaq/address_info_factory.h>
+#include <opendaq/address_info_utils.h>
 #include <opendaq/client_type.h>
 #include <opendaq/thread_name.h>
 #include <native_streaming_protocol/native_streaming_transport_options.h>
@@ -39,6 +40,15 @@ TransportOptionPtr SelectedTransportOption(const PropertyObjectPtr& config)
         DAQ_THROW_EXCEPTION(NotFoundException, "The native client has no transport option \"{}\"", id);
 
     return options.get(id);
+}
+
+// The connection string names no port when a transport option is passed, so the option's port is written into it
+StringPtr ParamsConnectionString(const ConnectionParamsPtr& params)
+{
+    const TransportOptionPtr transportOption = params.getTransportOption();
+    if (!transportOption.assigned())
+        return params.getConnectionString();
+    return replaceConnectionStringPort(params.getConnectionString(), transportOption.getPort());
 }
 
 // A Port changed in the config comes first.
@@ -412,7 +422,7 @@ DevicePtr NativeStreamingClientModule::onCreateDevice2(const ComponentPtr& paren
     if (!loginParameters.assigned())
         return Module::onCreateDevice2(parent, params);
 
-    const StringPtr connectionString = params.getConnectionString();
+    const StringPtr connectionString = ParamsConnectionString(params);
     const PropertyObjectPtr config = params.getConfig();
 
     if (!connectionString.assigned())
@@ -430,8 +440,9 @@ DevicePtr NativeStreamingClientModule::onCreateDevice2(const ComponentPtr& paren
     if (!context.assigned())
         DAQ_THROW_EXCEPTION(InvalidParameterException, "Context is not available.");
 
-    const TransportOptionPtr transportOption = SelectedTransportOption(deviceConfig);
-    const Int port = ConnectionPort(connectionString, deviceConfig, transportOption);
+    const TransportOptionPtr passedOption = params.getTransportOption();
+    const TransportOptionPtr transportOption = passedOption.assigned() ? passedOption : SelectedTransportOption(deviceConfig);
+    const Int port = passedOption.assigned() ? passedOption.getPort() : ConnectionPort(connectionString, deviceConfig, transportOption);
 
     const auto host = ConnectionStringUtils::GetHost(connectionString);
     const auto path = ConnectionStringUtils::GetPath(connectionString);
@@ -728,15 +739,16 @@ StreamingPtr NativeStreamingClientModule::onCreateStreaming2(const ConnectionPar
     if (!loginParameters.assigned())
         return Module::onCreateStreaming2(params);
 
-    const StringPtr connectionString = params.getConnectionString();
+    const StringPtr connectionString = ParamsConnectionString(params);
     const PropertyObjectPtr config = params.getConfig();
 
     validateStreamingConnectionParameters(connectionString, config);
 
     PropertyObjectPtr parsedConfig = config.assigned() ? populateDefaultConfig(config, NativeType::streaming) : createConnectionDefaultConfig(NativeType::streaming);
 
-    const TransportOptionPtr transportOption = SelectedTransportOption(parsedConfig);
-    const Int port = ConnectionPort(connectionString, parsedConfig, transportOption);
+    const TransportOptionPtr passedOption = params.getTransportOption();
+    const TransportOptionPtr transportOption = passedOption.assigned() ? passedOption : SelectedTransportOption(parsedConfig);
+    const Int port = passedOption.assigned() ? passedOption.getPort() : ConnectionPort(connectionString, parsedConfig, transportOption);
 
     StringPtr host = ConnectionStringUtils::GetHost(connectionString);
     StringPtr path = ConnectionStringUtils::GetPath(connectionString);
