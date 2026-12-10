@@ -1,4 +1,5 @@
 #include <opendaq/connection_string_config.h>
+#include <opendaq/add_device_config_legacy.h>
 #include <opendaq/add_transport_config_impl.h>
 #include <opendaq/authentication_config_ptr.h>
 #include <opendaq/streaming_type_utils.h>
@@ -10,6 +11,7 @@ namespace connection_string_config
 {
 static const char* ConnectionString = "ConnectionString";
 static const char* TypeConfig = "TypeConfig";
+static const char* AuthenticationConfig = "AuthenticationConfig";
 
 static utils::ConnectionStringFields apply(const PropertyObjectPtr& config,
                                            const StringPtr& typeId,
@@ -30,6 +32,10 @@ static utils::ConnectionStringFields apply(const PropertyObjectPtr& config,
     for (const auto& [key, value] : fields.options)
         if (typeConfig.hasProperty(key))
             typeConfig.setPropertyValue(key, String(value));
+    // This hardcodes module specific type config fields. Consider removing it on the auth cleanup, or when fields outside the
+    // type config can also be set through options.
+    if (config.hasProperty(connection_string_config::AuthenticationConfig))
+        applyLegacyCredentials(config.getPropertyValue(connection_string_config::AuthenticationConfig), typeConfig);
 
     nested_transport_config::selectFromConnectionString(config, typeId, fields);
 

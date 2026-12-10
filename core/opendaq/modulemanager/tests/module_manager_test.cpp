@@ -1300,7 +1300,7 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceStoresAuto)
     ASSERT_TRUE(listed(stored).empty());
 }
 
-TEST_F(ModuleManagerAddConfigTest, DISABLED_CreateDeviceSuppliesCredentialsOfConnectionString)
+TEST_F(ModuleManagerAddConfigTest, CreateDeviceSuppliesCredentialsOfConnectionString)
 {
     auto config = PropertyObject();
     config.addProperty(StringProperty("Username", ""));
