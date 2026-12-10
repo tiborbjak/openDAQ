@@ -1,4 +1,5 @@
 #include <testutils/testutils.h>
+#include <testutils/transport_options.h>
 #include <opendaq/module_manager_factory.h>
 #include <opendaq/context_factory.h>
 #include <opendaq/logger_factory.h>
@@ -542,19 +543,29 @@ public:
         return OPENDAQ_SUCCESS;
     }
 
-    void addDeviceType(const StringPtr& id, const PropertyObjectPtr& config, DeviceKind kind = DeviceKind::Adapter)
+    void addDeviceType(const StringPtr& id,
+                       const PropertyObjectPtr& config,
+                       DeviceKind kind = DeviceKind::Adapter,
+                       const DictPtr<IString, ITransportOption>& transportOptions = nullptr)
     {
         auto builder = DeviceTypeBuilder().setId(id).setName(id).setConnectionStringPrefix(id);
         if (kind != DeviceKind::Unspecified)
             builder.setDeviceKind(kind);
         if (config.assigned())
             builder.setDefaultConfig(config);
+        if (transportOptions.assigned())
+            builder.setAvailableTransportOptions(transportOptions);
         deviceTypes.set(id, builder.build());
     }
 
-    void addStreamingType(const StringPtr& id, const StringPtr& linkedId, const PropertyObjectPtr& config)
+    void addStreamingType(const StringPtr& id,
+                          const StringPtr& linkedId,
+                          const PropertyObjectPtr& config,
+                          const DictPtr<IString, ITransportOption>& transportOptions = nullptr)
     {
         auto builder = StreamingTypeBuilder().setId(id).setName(id).setConnectionStringPrefix(id);
+        if (transportOptions.assigned())
+            builder.setAvailableTransportOptions(transportOptions);
         if (linkedId.assigned() && linkedId.getLength() > 0)
         {
             auto linkedBuilder = DeviceTypeBuilder().setId(linkedId).setName(linkedId).setConnectionStringPrefix(linkedId);
@@ -864,6 +875,7 @@ protected:
         std::string prefix;
         ProtocolType type;
         std::string protocolId = "";
+        DictPtr<IString, ITransportOption> transportOptions = nullptr;
     };
 
     using Caps = std::vector<Cap>;
@@ -873,6 +885,11 @@ protected:
     static constexpr auto streaming = ProtocolType::Streaming;
     static constexpr auto both = ProtocolType::ConfigurationAndStreaming;
 
+    static DictPtr<IString, ITransportOption> typeTransportOptions()
+    {
+        return TransportOptionsById({TestTransportOption("plain", 7420), TestTransportOption("ws-tls", 7421, SecurityMode::Encrypted)});
+    }
+
     static DeviceInfoConfigPtr deviceInfo(const std::string& connectionString, const Caps& capabilities = {})
     {
         auto info = DeviceInfo(connectionString);
@@ -880,8 +897,10 @@ protected:
         {
             const auto& cap = capabilities[i];
             const auto id = cap.protocolId.empty() ? cap.prefix + std::to_string(i) : cap.protocolId;
-            info.asPtr<IDeviceInfoInternal>().addServerCapability(
-                ServerCapability(id, id, cap.type).setPrefix(cap.prefix).setConnectionString(cap.prefix + "://" + id));
+            auto capability = ServerCapability(id, id, cap.type).setPrefix(cap.prefix).setConnectionString(cap.prefix + "://" + id);
+            if (cap.transportOptions.assigned())
+                capability.setAvailableTransportOptions(cap.transportOptions);
+            info.asPtr<IDeviceInfoInternal>().addServerCapability(capability);
         }
         return info;
     }
@@ -1102,6 +1121,16 @@ TEST_F(ModuleManagerAddConfigTest, NativeSelectedWithoutLinkedType)
     ASSERT_EQ(selected(create(deviceInfo("daq://x", {{"unlinked", cfg}, {"free", streaming}}))), "free");
 }
 
+TEST_F(ModuleManagerAddConfigTest, TransportConfigListsOptionsOfDiscoveredCapability)
+{
+    module->addDeviceType("tlsdev", nullptr, DeviceKind::Adapter, typeTransportOptions());
+
+    const auto info = deviceInfo("daq://x", {{"tlsdev", cfg, "", TransportOptionsById({TestTransportOption("ws-tls", 8421)})}});
+    const auto transportConfig = create(info, "tlsdev").getTransportConfig();
+    ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("ws-tls"));
+    ASSERT_EQ(transportConfig.getPort(), 8421);
+}
+
 class ParentTypesTestDevice : public Device
 {
 public:
@@ -1261,6 +1290,23 @@ TEST_F(ModuleManagerAddConfigTest, CreateStreamingStopsAtFirstModule)
 
     ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
     ASSERT_EQ(second.impl->createdConnectionStrings.getCount(), 0u);
+}
+
+TEST_F(ModuleManagerAddConfigTest, CreateStreamingBindsWithCapabilitiesOfOwner)
+{
+    module->addStreamingType("tlsstr", nullptr, streamingConfig(), typeTransportOptions());
+    const auto addStreamingConfig = AddStreamingConfig(module->streamingTypes.get("tlsstr"));
+    addStreamingConfig.getTransportConfig().setTransportOption("ws-tls");
+
+    const DevicePtr owner = createWithImplementation<IDevice, ScanTestDevice>(NullContext(), nullptr, String("owner"));
+    const auto plainOnly = TransportOptionsById({TestTransportOption("plain", 8420)});
+    owner.getInfo().asPtr<IDeviceInfoInternal>().addServerCapability(
+        ServerCapability("tlsstr", "tlsstr", streaming).setPrefix("tlsstr").setAvailableTransportOptions(plainOnly));
+
+    const ModuleManagerUtilsPtr utils = manager;
+    utils.createStreaming("tlsstr://a", addStreamingConfig, nullptr);
+    ASSERT_THROW(utils.createStreaming("tlsstr://a", addStreamingConfig, owner), NotFoundException);
+    ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
 }
 
 // Reports one device whose capability lists the given addresses, in order, as the discovery modules do.

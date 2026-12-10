@@ -50,6 +50,7 @@ PUBLIC_EXPORT PropertyObjectPtr createLegacyAddDeviceConfig(const DictPtr<IStrin
  * @param streamingTypes The loaded Streaming types
  * @param scanOnAdd The scan on add setting used when `General` has none
  * @param loggerComponent The logger component that warnings are written to
+ * @param capabilities The server capabilities of the device
  * @returns The Add device config
  * @throws InvalidValueException when the Add device config rejects a value of the `Device` or `Streaming` section.
  * @throws NoInterfaceException when a section is not a property object.
@@ -62,6 +63,7 @@ PUBLIC_EXPORT PropertyObjectPtr createLegacyAddDeviceConfig(const DictPtr<IStrin
  * A missing `General` or `Device.<id>` section is read from the legacy config itself.
  * A missing `Streaming` section lists every loaded Streaming type the Device type can take.
  * A present `Streaming` section lists only those that have an entry in it.
+ * With capabilities, only the Streaming types they advertise are listed.
  * A Streaming type with a reserved ID is not listed, and a warning is logged.
  * A missing `General` key takes the default of the legacy `General` section.
  * The `General` keys `Username`, `Password`, `ClientType` and `ExclusiveControlDropOthers` go into the type configs.
@@ -82,7 +84,8 @@ PUBLIC_EXPORT AddDeviceConfigPtr fromLegacyAddDeviceConfig(const PropertyObjectP
                                                            const DeviceTypePtr& deviceType,
                                                            const DictPtr<IString, IStreamingType>& streamingTypes,
                                                            Bool scanOnAdd,
-                                                           const LoggerComponentPtr& loggerComponent);
+                                                           const LoggerComponentPtr& loggerComponent,
+                                                           const ListPtr<IServerCapability>& capabilities = nullptr);
 
 /*!
  * @brief Gets the `ScanOnAdd` value of a legacy config.

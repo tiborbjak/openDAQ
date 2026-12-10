@@ -920,7 +920,7 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
 
         const auto deviceType = selectDeviceType();
         if (inputConfig.assigned())
-            return fromLegacyAddDeviceConfig(inputConfig, deviceType, streamingTypes, scanOnAdd, loggerComponent);
+            return fromLegacyAddDeviceConfig(inputConfig, deviceType, streamingTypes, scanOnAdd, loggerComponent, capabilities);
         return createAddDeviceConfigForType(deviceType, capabilities, streamingTypes);
     };
 
@@ -935,7 +935,7 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
         streamingCredentials = GetSuppliedCredential(options.getStreamingConfig());
 
     const AddDeviceConfigPtr addDeviceConfig =
-        unboundAddDeviceConfig.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, streamingTypes);
+        unboundAddDeviceConfig.asPtr<IAddDeviceConfigPrivate>().bind(deviceTypes, streamingTypes, capabilities);
 
     // Check the device type and resolve the address
     const auto resolveConnectionString = [&](const AddDeviceConfigPtr& config) -> StringPtr
@@ -1526,9 +1526,7 @@ AddDeviceConfigPtr ModuleManagerImpl::createAddDeviceConfigForType(const DeviceT
                                                                    const ListPtr<IServerCapability>& capabilities,
                                                                    const DictPtr<IString, IStreamingType>& streamingTypes) const
 {
-    const auto candidates = (capabilities.getCount() > 0) ? getAdvertisedStreamingTypes(capabilities, streamingTypes) : streamingTypes;
-    const auto listedTypes = getListableStreamingTypes(candidates, loggerComponent);
-    return AddDeviceConfig(deviceType, listedTypes, scanOnAdd);
+    return AddDeviceConfig(deviceType, getListableStreamingTypes(streamingTypes, loggerComponent), scanOnAdd, capabilities);
 }
 
 ErrCode ModuleManagerImpl::createBoundAddDeviceConfig(IAddDeviceConfig** config,
@@ -1699,10 +1697,15 @@ StreamingPtr ModuleManagerImpl::onCreateStreaming(const StringPtr& connectionStr
     if (!streamingTypes.hasKey(configType.getId()))
         return nullptr;
 
+    ListPtr<IServerCapability> capabilities;
+    if (owner.assigned())
+        if (const DeviceInfoPtr ownerInfo = owner.getInfo(); ownerInfo.assigned())
+            capabilities = ownerInfo.getServerCapabilities();
+
     // Binding drops the supplied credentials, so they are taken before.
     const DictPtr<IString, IString> userCredentials = GetSuppliedCredential(unboundAddStreamingConfig);
     const AddStreamingConfigPtr addStreamingConfig =
-        unboundAddStreamingConfig.asPtr<IAddStreamingConfigPrivate>().bind(streamingTypes);
+        unboundAddStreamingConfig.asPtr<IAddStreamingConfigPrivate>().bind(streamingTypes, capabilities);
     const PropertyObjectPtr streamingTypeConfig = addStreamingConfig.getTypeConfig();
     const AuthenticationConfigPtr authenticationConfig = addStreamingConfig.getAuthenticationConfig();
 

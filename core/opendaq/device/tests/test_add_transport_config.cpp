@@ -27,6 +27,13 @@ protected:
         return options;
     }
 
+    static DictPtr<IString, ITransportOption> secureTypeOptions()
+    {
+        auto options = createOptions({{"plain", 7420}});
+        options.set("ws-tls", TransportOptionBuilder("ws-tls").setPort(7421).setSecurityMode(SecurityMode::Encrypted).build());
+        return options;
+    }
+
     static void expectSelection(const AddTransportConfigPtr& config, const std::string& id, Int port)
     {
         ASSERT_EQ(config.getTransportOption().getId(), id);
@@ -97,6 +104,11 @@ TEST_F(AddTransportConfigTest, PortFollowsSelectedOption)
     config.setPort(-1);
     expectSelection(config, "plain", 7420);
     expectPortSet(config, false);
+
+    config.setPort(9000);
+    config.asPtr<IPropertyObject>().clearPropertyValue("Port");
+    expectSelection(config, "plain", 7420);
+    expectPortSet(config, false);
 }
 
 TEST_F(AddTransportConfigTest, PortWrittenWithItsCurrentValueIsSet)
@@ -146,8 +158,10 @@ TEST_F(AddTransportConfigTest, InvalidOptions)
 TEST_F(AddTransportConfigTest, CreateListsTypeOptionsFilteredByCapability)
 {
     const auto typeOptions = createOptions({{"plain", 7420}, {"ws-tls", 7421}, {"wss", 7414}});
-    ASSERT_EQ(AddTransportConfigImpl::Create(typeOptions).getAvailableTransportOptions().getKeyList(),
-              List<IString>("plain", "ws-tls", "wss"));
+    for (const auto& capabilityOptions :
+         {DictPtr<IString, ITransportOption>(), Dict<IString, ITransportOption>(), createOptions({{"other", 9000}})})
+        ASSERT_EQ(AddTransportConfigImpl::Create(typeOptions, capabilityOptions).getAvailableTransportOptions().getKeyList(),
+                  List<IString>("plain", "ws-tls", "wss"));
 
     const auto created = AddTransportConfigImpl::Create(typeOptions, createOptions({{"wss", 8414}, {"other", 9000}, {"plain", 8420}}));
 
@@ -157,9 +171,8 @@ TEST_F(AddTransportConfigTest, CreateListsTypeOptionsFilteredByCapability)
     expectSelection(created, "plain", 8420);
 }
 
-TEST_F(AddTransportConfigTest, CreateWithNoOptionLeftReturnsNull)
+TEST_F(AddTransportConfigTest, CreateWithoutTypeOptionsReturnsNull)
 {
-    ASSERT_FALSE(AddTransportConfigImpl::Create(createOptions({{"plain", 7420}}), Dict<IString, ITransportOption>()).assigned());
     ASSERT_FALSE(AddTransportConfigImpl::Create(Dict<IString, ITransportOption>()).assigned());
     ASSERT_FALSE(AddTransportConfigImpl::Create(nullptr).assigned());
 }
@@ -197,8 +210,10 @@ TEST_F(AddTransportConfigTest, SerializeRoundTrip)
     expectSelection(deserialized, "plain", 7420);
 }
 
-TEST_F(AddTransportConfigTest, SavedFormHoldsSelectionOnceAndLeavesOutOptionsAndUnsetPort)
+TEST_F(AddTransportConfigTest, SavedFormHoldsSelectionOnceAndSecurityModeAndLeavesOutOptionsAndUnsetPort)
 {
+    const auto secure = createConfig(secureTypeOptions());
+
     const auto countKeys = [](const std::string& saved)
     {
         const std::string key = R"("TransportOption")";
@@ -208,19 +223,20 @@ TEST_F(AddTransportConfigTest, SavedFormHoldsSelectionOnceAndLeavesOutOptionsAnd
         return count;
     };
 
-    const auto expectSaved = [&](const std::string& id)
+    const auto expectSaved = [&](const std::string& id, SecurityMode securityMode)
     {
-        const auto saved = save(config);
+        const auto saved = save(secure);
         ASSERT_NE(saved.find(fmt::format(R"("TransportOption":"{}")", id)), std::string::npos);
         ASSERT_EQ(countKeys(saved), 1u);
+        ASSERT_NE(saved.find(fmt::format(R"("SecurityMode":{})", static_cast<Int>(securityMode))), std::string::npos);
         ASSERT_EQ(saved.find("AvailableTransportOptions"), std::string::npos);
-        ASSERT_EQ(saved.find("Port"), std::string::npos);
+        ASSERT_EQ(saved.find(R"("Port")"), std::string::npos);
     };
 
-    expectSaved("plain");
+    expectSaved("plain", SecurityMode::None);
 
-    config.setTransportOption("ws-tls");
-    expectSaved("ws-tls");
+    secure.setTransportOption("ws-tls");
+    expectSaved("ws-tls", SecurityMode::Encrypted);
 }
 
 TEST_F(AddTransportConfigTest, ClearRestoresDefaultSelection)
@@ -255,11 +271,50 @@ TEST_F(AddTransportConfigTest, BindKeepsSelectionAndPort)
     expectSelection(loaded, "plain", 7501);
 }
 
-TEST_F(AddTransportConfigTest, BindKeepsDefaultSelectionAndUnsetPort)
+TEST_F(AddTransportConfigTest, FollowCapabilityPortUnsetsPortEqualToCapabilityPortOfSelection)
 {
-    const auto loaded = bind(save(config), createOptions({{"ws-tls", 7501}, {"plain", 7500}}));
+    const auto capabilityOptions = createOptions({{"plain", 8420}, {"ws-tls", 8421}});
+    const auto tracking = AddTransportConfigImpl::Create(config.getAvailableTransportOptions(), capabilityOptions);
+    tracking.setTransportOption("ws-tls");
 
-    expectSelection(loaded, "plain", 7500);
+    tracking.setPort(8420);
+    AddTransportConfigImpl::FollowCapabilityPort(tracking, capabilityOptions);
+    expectSelection(tracking, "ws-tls", 8420);
+    expectPortSet(tracking, true);
+
+    tracking.setPort(8421);
+    AddTransportConfigImpl::FollowCapabilityPort(tracking, capabilityOptions);
+    expectSelection(tracking, "ws-tls", 8421);
+    expectPortSet(tracking, false);
+
+    tracking.setTransportOption("plain");
+    expectSelection(tracking, "plain", 8420);
+
+    config.setTransportOption("ws-tls");
+    config.setPort(7421);
+    AddTransportConfigImpl::FollowCapabilityPort(config, capabilityOptions);
+    AddTransportConfigImpl::FollowCapabilityPort(config, nullptr);
+    expectSelection(config, "ws-tls", 7421);
+    expectPortSet(config, true);
+}
+
+TEST_F(AddTransportConfigTest, BindKeepsSelectionWithUnsetPortWithoutCapabilityOptions)
+{
+    for (const auto& capabilityOptions :
+         {DictPtr<IString, ITransportOption>(), Dict<IString, ITransportOption>(), createOptions({{"other", 9000}})})
+    {
+        const auto loaded = bind(save(config), createOptions({{"ws-tls", 7501}, {"plain", 7500}}), capabilityOptions);
+        expectSelection(loaded, "plain", 7500);
+        expectPortSet(loaded, false);
+    }
+
+    const auto typeOptions = secureTypeOptions();
+    const auto secure = createConfig(typeOptions);
+    secure.setTransportOption("ws-tls");
+
+    const auto loaded = bind(save(secure), typeOptions, Dict<IString, ITransportOption>());
+    ASSERT_EQ(loaded.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
+    expectSelection(loaded, "ws-tls", 7421);
     expectPortSet(loaded, false);
 }
 
@@ -299,36 +354,89 @@ TEST_F(AddTransportConfigTest, LoadWithoutSavedSelectionKeepsSelectionAndPort)
     expectPortSet(config, true);
 }
 
-TEST_F(AddTransportConfigTest, BindRejectsUnknownSelection)
+TEST_F(AddTransportConfigTest, BindRejectsUnknownSelectionWithSetPort)
 {
     config.setTransportOption("ws-tls");
+    config.setPort(9000);
     ASSERT_THROW(bind(save(config), createOptions({{"plain", 7420}, {"wss", 7414}})), NotFoundException);
-    ASSERT_THROW(bind(save(config), nullptr), NotFoundException);
 }
 
-TEST_F(AddTransportConfigTest, BindRejectsProtectedSelectionTheCapabilityDoesNotList)
+TEST_F(AddTransportConfigTest, BindRejectsUnavailableProtectedSelectionWithUnsetPort)
 {
-    auto typeOptions = createOptions({{"plain", 7420}});
-    typeOptions.set("ws-tls", TransportOptionBuilder("ws-tls").setPort(7421).setSecurityMode(SecurityMode::Encrypted).build());
+    const auto typeOptions = secureTypeOptions();
     const auto secure = createConfig(typeOptions);
     secure.setTransportOption("ws-tls");
     const auto saved = save(secure);
 
-    ASSERT_THROW(bind(saved, typeOptions, createOptions({{"plain", 8420}})), NotFoundException);
-    ASSERT_THROW(bind(saved, typeOptions, Dict<IString, ITransportOption>()), NotFoundException);
+    const auto plainOnly = createOptions({{"plain", 8420}});
+    ASSERT_THROW(bind(saved, typeOptions, plainOnly), NotFoundException);
+    ASSERT_THROW(bind(saved, createOptions({{"plain", 7420}, {"wss", 7414}})), NotFoundException);
+
+    config.setTransportOption("ws-tls");
+    ASSERT_THROW(bind(save(config), typeOptions, plainOnly), NotFoundException);
+    ASSERT_THROW(bind(saved, createOptions({{"plain", 7420}, {"ws-tls", 7421}}), plainOnly), NotFoundException);
 }
 
-TEST_F(AddTransportConfigTest, BindFallsBackFromUnprotectedSelectionTheCapabilityDoesNotListAndResetsPort)
+TEST_F(AddTransportConfigTest, BindFallsBackFromUnavailableUnprotectedSelectionWithUnsetPort)
 {
     const auto typeOptions = createOptions({{"plain", 7420}, {"ws-tls", 7421}, {"wss", 7414}});
+
+    const auto unlisted = bind(save(config), typeOptions, createOptions({{"wss", 8414}, {"ws-tls", 8421}}));
+    expectSelection(unlisted, "ws-tls", 8421);
+    expectPortSet(unlisted, false);
+
+    config.setTransportOption("ws-tls");
+    const auto unknown = bind(save(config), createOptions({{"wss", 7414}, {"plain", 7420}}));
+    expectSelection(unknown, "wss", 7414);
+    expectPortSet(unknown, false);
+
+    const auto withoutSecurityMode = bind(R"({"__type":"AddTransportConfig","TransportOption":"wss"})", createOptions({{"plain", 7420}}));
+    expectSelection(withoutSecurityMode, "plain", 7420);
+    expectPortSet(withoutSecurityMode, false);
+}
+
+TEST_F(AddTransportConfigTest, BindWithoutTypeOptionsDropsOnlyUnprotectedSelectionWithUnsetPort)
+{
+    config.setTransportOption("ws-tls");
+    ASSERT_FALSE(bind(save(config), nullptr).assigned());
+
+    const auto secure = createConfig(secureTypeOptions());
+    secure.setTransportOption("ws-tls");
+    ASSERT_THROW(bind(save(secure), nullptr), NotFoundException);
+
     config.setPort(9000);
-    const auto saved = save(config);
+    ASSERT_THROW(bind(save(config), nullptr), NotFoundException);
+}
 
-    const auto loaded = bind(saved, typeOptions, createOptions({{"wss", 8414}, {"ws-tls", 8421}}));
-    expectSelection(loaded, "ws-tls", 8421);
-    expectPortSet(loaded, false);
+TEST_F(AddTransportConfigTest, BindKeepsSelectionWithSetPortTheCapabilityDoesNotList)
+{
+    const auto typeOptions = secureTypeOptions();
+    const auto secure = createConfig(typeOptions);
+    secure.setTransportOption("ws-tls");
+    secure.setPort(9000);
+    const auto saved = save(secure);
 
-    ASSERT_FALSE(bind(saved, typeOptions, Dict<IString, ITransportOption>()).assigned());
+    const auto loaded = bind(saved, typeOptions, createOptions({{"plain", 8420}}));
+    ASSERT_EQ(loaded.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
+    ASSERT_EQ(loaded.getTransportOption().getSecurityMode(), SecurityMode::Encrypted);
+    ASSERT_EQ(loaded.getAvailableTransportOptions().get("ws-tls").getPort(), 7421);
+    expectSelection(loaded, "ws-tls", 9000);
+    expectPortSet(loaded, true);
+    expectOptionsFrozen(loaded);
+
+    config.setPort(9000);
+    const auto inTypeOrder = bind(save(config), typeOptions, createOptions({{"ws-tls", 8421}}));
+    const auto inTypeOrderOptions = inTypeOrder.getAvailableTransportOptions();
+    ASSERT_EQ(inTypeOrderOptions.getKeyList(), List<IString>("plain", "ws-tls"));
+    ASSERT_EQ(inTypeOrderOptions.get("plain").getPort(), 7420);
+    ASSERT_EQ(inTypeOrderOptions.get("ws-tls").getPort(), 8421);
+    expectSelection(inTypeOrder, "plain", 9000);
+    expectPortSet(inTypeOrder, true);
+
+    const auto unfiltered = bind(saved, typeOptions, Dict<IString, ITransportOption>());
+    ASSERT_EQ(unfiltered.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
+    expectSelection(unfiltered, "ws-tls", 9000);
+    expectPortSet(unfiltered, true);
 }
 
 TEST_F(AddTransportConfigTest, BindRejectsAnythingButSavedForm)

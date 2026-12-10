@@ -37,11 +37,16 @@ BEGIN_NAMESPACE_OPENDAQ
  * @brief Selects the transport option and the port that a device or a streaming connects over.
  *
  * The `TransportOption` selection holds the ID of the selected option, the first listed option by default.
- * `Port` reads as the port of the selected option until it is written, so it follows the selection.
- * A written port stays when another option is selected, whatever value it was written with.
+ * `Port` is implicit until it is written: it reads as the port of the selected option, so it follows the selection.
+ * A written port is explicit, whatever value it was written with, and stays when another option is selected.
+ * Writing -1 or clearing `Port` makes it implicit again.
  * `AvailableTransportOptions` holds one object per listed option, named by its ID.
- * The listed options are read-only and fixed when the config is created.
- * The saved form of a config always holds the selected option and never the listed options.
+ * The listed options are read-only.
+ * The saved form of a config always holds the selected option and its security mode, and never the listed options.
+ * Loading a saved form with an explicit port keeps its option and adds the type's option to the listed ones when they don't list it.
+ * Loading a saved form with an implicit port replaces an option that is not listed by the first listed option.
+ * A protected option is never replaced, and its load fails.
+ * Binding the config to a server capability makes an explicit port equal to the capability's port of the selected option implicit.
  */
 DECLARE_OPENDAQ_INTERFACE(IAddTransportConfig, IBaseObject)
 {
@@ -74,7 +79,7 @@ DECLARE_OPENDAQ_INTERFACE(IAddTransportConfig, IBaseObject)
 
     /*!
      * @brief Gets the port to connect at.
-     * @param[out] port The written port, else the port of the selected option
+     * @param[out] port The explicit port, else the port of the selected option
      */
     virtual ErrCode INTERFACE_FUNC getPort(Int* port) = 0;
 };

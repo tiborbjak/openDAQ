@@ -1,4 +1,6 @@
 #include <opendaq/add_streaming_config_impl.h>
+#include <opendaq/add_transport_config_impl.h>
+#include <opendaq/streaming_type_utils.h>
 #include <coreobjects/property_factory.h>
 #include <opendaq/add_component_config_factory.h>
 #include <opendaq/authentication_method_factory.h>
@@ -15,12 +17,13 @@ static const char* AuthenticationConfig = "AuthenticationConfig";
 static const char* StreamingTypeKey = "streamingType";
 }
 
-AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType)
+AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType, const ListPtr<IServerCapability>& capabilities)
     : AddStreamingConfigImpl(streamingType, Partial())
 {
     Super::addProperty(ObjectProperty(add_streaming_config::TypeConfig, streamingType.createDefaultConfig()));
     if (const auto authenticationConfig = streamingType.createAuthenticationConfig(); authenticationConfig.assigned())
         Super::addProperty(ObjectProperty(add_streaming_config::AuthenticationConfig, authenticationConfig));
+    nested_transport_config::add(objPtr, streamingType, getCapabilityTransportOptions(capabilities, streamingType.getConnectionStringPrefix()));
 }
 
 AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType, Partial)
@@ -56,7 +59,12 @@ ErrCode AddStreamingConfigImpl::getAuthenticationConfig(IAuthenticationConfig** 
     });
 }
 
-ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IAddStreamingConfig** bound)
+ErrCode AddStreamingConfigImpl::getTransportConfig(IAddTransportConfig** config)
+{
+    return nested_transport_config::get(objPtr, config);
+}
+
+ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IList* capabilities, IAddStreamingConfig** bound)
 {
     OPENDAQ_PARAM_NOT_NULL(bound);
 
@@ -67,11 +75,15 @@ ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IAddStreamingConfig*
         if (!types.assigned() || !types.hasKey(typeId))
             DAQ_THROW_EXCEPTION(NotFoundException, "Streaming type \"{}\" is not available", typeId);
 
+        const PropertyObjectPtr source = objPtr.asPtr<IPropertyObjectInternal>(true).clone();
+        const auto capabilityOptions = getCapabilityTransportOptions(capabilities, streamingType.getConnectionStringPrefix());
+        nested_transport_config::followCapabilityPort(source, capabilityOptions);
+
         // A JSON round trip applies the values of this config to one created for the given type, as the bind of an add device config does.
         const auto serializer = JsonSerializer();
-        checkErrorInfo(serializeForUpdate(serializer));
+        checkErrorInfo(source.asPtr<IUpdatable>()->serializeForUpdate(serializer));
 
-        auto config = AddStreamingConfig(types.get(typeId));
+        auto config = AddStreamingConfig(types.get(typeId), capabilities);
         const auto update = [&config](const SerializedObjectPtr& saved)
         {
             checkErrorInfo(config.asPtr<IUpdatable>()->updateInternal(saved, nullptr));
@@ -106,6 +118,15 @@ ErrCode AddStreamingConfigImpl::clone(IPropertyObject** cloned)
         dynamic_cast<AddStreamingConfigImpl*>(obj.getObject())->configureClonedMembers(getCloneParameters());
         *cloned = obj.detach();
     });
+}
+
+ErrCode AddStreamingConfigImpl::updateInternal(ISerializedObject* obj, IBaseObject* context)
+{
+    const ErrCode errCode = Super::updateInternal(obj, context);
+    if (OPENDAQ_FAILED(errCode) || errCode == OPENDAQ_IGNORED)
+        return errCode;
+
+    return nested_transport_config::loadSelection(obj, objPtr, streamingType);
 }
 
 ErrCode AddStreamingConfigImpl::getSerializeId(ConstCharPtr* id) const
@@ -158,9 +179,9 @@ ErrCode AddStreamingConfigImpl::serializeCustomValues(ISerializer* serializer, b
 
 #if !defined(BUILDING_STATIC_LIBRARY)
 
-extern "C" ErrCode PUBLIC_EXPORT createAddStreamingConfig(IAddStreamingConfig** objTmp, IStreamingType* streamingType)
+extern "C" ErrCode PUBLIC_EXPORT createAddStreamingConfig(IAddStreamingConfig** objTmp, IStreamingType* streamingType, IList* capabilities)
 {
-    return daq::createObject<IAddStreamingConfig, AddStreamingConfigImpl>(objTmp, streamingType);
+    return daq::createObject<IAddStreamingConfig, AddStreamingConfigImpl>(objTmp, streamingType, capabilities);
 }
 
 #endif
