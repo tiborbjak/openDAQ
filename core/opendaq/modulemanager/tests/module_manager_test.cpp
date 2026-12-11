@@ -1376,6 +1376,11 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDevic
     const auto discoveredWithoutOption = storedTransportConfig("tlsdev://y:7420");
     ASSERT_EQ(discoveredWithoutOption.getTransportOption().getId(), "plain");
     ASSERT_FALSE(discoveredWithoutOption.asPtr<IAddTransportConfigPrivate>().isPortSet());
+    ASSERT_FALSE(discoveredWithoutOption.asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+
+    const auto discoveredWithTemplate = storedTransportConfig("tlsdev://y:7420", addConfig);
+    ASSERT_EQ(discoveredWithTemplate.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(discoveredWithTemplate.getPort(), 8421);
 
     const auto withoutOptionsInfo = DeviceInfo("extdev://z:7500");
     withoutOptionsInfo.asPtr<IDeviceInfoInternal>().addServerCapability(
@@ -1442,8 +1447,10 @@ TEST_F(ModuleManagerAddConfigTest, CreateStreamingBindsWithCapabilitiesOfOwner)
 
     const ModuleManagerUtilsPtr utils = manager;
     utils.createStreaming("tlsstr://a", addStreamingConfig, nullptr);
-    ASSERT_THROW(utils.createStreaming("tlsstr://a", addStreamingConfig, owner), NotFoundException);
-    ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
+    utils.createStreaming("tlsstr://a", addStreamingConfig, owner);
+    ASSERT_EQ(module->createdConnectionStrings.getCount(), 2u);
+    ASSERT_EQ(module->lastTransportOption.getId(), "ws-tls");
+    ASSERT_EQ(module->lastTransportOption.getPort(), 7421);
 }
 
 // Reports one device whose capability lists the given addresses, in order, as the discovery modules do.
