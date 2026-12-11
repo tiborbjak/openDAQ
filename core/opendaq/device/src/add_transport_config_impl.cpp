@@ -17,6 +17,7 @@ static const char* PropValuesKey = "propValues";
 
 static constexpr Int UnsetPort = -1;
 static constexpr Int MaxPort = 65535;
+static constexpr const char* PortNeedsOption = "The port can only be set while the transport option is set";
 }
 
 AddTransportConfigImpl::AddTransportConfigImpl(const DictPtr<IString, ITransportOption>& transportOptions)
@@ -39,6 +40,7 @@ AddTransportConfigImpl::AddTransportConfigImpl(const DictPtr<IString, ITransport
     Super::addProperty(ObjectPropertyBuilder(nested_transport_options::AvailableTransportOptions, container).setReadOnly(true).build());
     freezeTransportOptions();
     readUnsetPortAsSelectedOptionPort();
+    trackExplicitSelection();
 }
 
 AddTransportConfigImpl::AddTransportConfigImpl(Partial)
@@ -60,7 +62,8 @@ ErrCode AddTransportConfigImpl::getAvailableTransportOptions(IDict** transportOp
 
 ErrCode AddTransportConfigImpl::setTransportOption(IString* id)
 {
-    OPENDAQ_PARAM_NOT_NULL(id);
+    if (id == nullptr)
+        return Super::clearPropertyValue(String(add_transport_config::TransportOption));
 
     return Super::setPropertyValue(String(add_transport_config::TransportOption), id);
 }
@@ -101,9 +104,16 @@ ErrCode AddTransportConfigImpl::isPortSet(Bool* isSet)
     OPENDAQ_PARAM_NOT_NULL(isSet);
 
     auto lock = getRecursiveConfigLock2();
-    const auto& values = getCloneParameters().propValues;
-    const auto it = values.find(add_transport_config::Port);
-    *isSet = it != values.end() && it->second != add_transport_config::UnsetPort;
+    *isSet = portSet();
+    return OPENDAQ_SUCCESS;
+}
+
+ErrCode AddTransportConfigImpl::isTransportOptionSet(Bool* isSet)
+{
+    OPENDAQ_PARAM_NOT_NULL(isSet);
+
+    auto lock = getRecursiveConfigLock2();
+    *isSet = transportOptionSet;
     return OPENDAQ_SUCCESS;
 }
 
@@ -117,6 +127,7 @@ ErrCode AddTransportConfigImpl::clone(IPropertyObject** cloned)
         auto obj = createWithImplementation<IPropertyObject, AddTransportConfigImpl>(Partial());
         const auto impl = dynamic_cast<AddTransportConfigImpl*>(obj.getObject());
         impl->configureClonedMembers(getCloneParameters());
+        impl->transportOptionSet = transportOptionSet;
         impl->freezeTransportOptions();
         *cloned = obj.detach();
     });
@@ -152,6 +163,21 @@ ErrCode AddTransportConfigImpl::serializePropertyValue(const StringPtr& name,
     return Super::serializePropertyValue(name, value, serializer, forUpdate);
 }
 
+ErrCode AddTransportConfigImpl::updateInternal(ISerializedObject* obj, IBaseObject* /*context*/)
+{
+    OPENDAQ_PARAM_NOT_NULL(obj);
+
+    Bool frozen;
+    OPENDAQ_RETURN_IF_FAILED(isFrozen(&frozen));
+    if (frozen)
+        return OPENDAQ_IGNORED;
+
+    auto lock = getRecursiveConfigLock2();
+    OPENDAQ_RETURN_IF_FAILED(Super::clearPropertyValue(String(add_transport_config::Port)));
+    OPENDAQ_RETURN_IF_FAILED(Super::clearPropertyValue(String(add_transport_config::TransportOption)));
+    return OPENDAQ_SUCCESS;
+}
+
 ErrCode AddTransportConfigImpl::getSerializeId(ConstCharPtr* id) const
 {
     OPENDAQ_PARAM_NOT_NULL(id);
@@ -184,6 +210,8 @@ ErrCode AddTransportConfigImpl::Deserialize(ISerializedObject* serialized,
         const auto impl = dynamic_cast<AddTransportConfigImpl*>(config.getObject());
         impl->freezeTransportOptions();
         impl->readUnsetPortAsSelectedOptionPort();
+        impl->trackExplicitSelection();
+        impl->transportOptionSet = impl->portSet();
         *obj = config.detach();
     });
 }
@@ -205,9 +233,6 @@ AddTransportConfigPtr AddTransportConfigImpl::Bind(const SerializedObjectPtr& sa
         DAQ_THROW_EXCEPTION(InvalidParameterException, "Only a saved form can be bound, not a full serialized one");
 
     auto config = Create(typeOptions, capabilityOptions);
-    if (config.assigned())
-        checkErrorInfo(config.asPtr<IUpdatable>()->updateInternal(saved, nullptr));
-
     LoadSelection(saved, config, typeOptions);
     return config;
 }
@@ -247,6 +272,8 @@ void AddTransportConfigImpl::LoadSelection(const SerializedObjectPtr& saved,
     }
 
     config.setTransportOption(id);
+    if (savedPortSet)
+        config.setPort(saved.readSerializedObject(add_transport_config::PropValuesKey).readInt(add_transport_config::Port));
 }
 
 void AddTransportConfigImpl::FollowCapabilityPort(const AddTransportConfigPtr& config,
@@ -305,6 +332,13 @@ StringPtr AddTransportConfigImpl::resolveSavedSelection(const StringPtr& id,
     return (transportOptions.getCount() > 0) ? transportOptions.getKeyList().getItemAt(0) : nullptr;
 }
 
+bool AddTransportConfigImpl::portSet()
+{
+    const auto& values = getCloneParameters().propValues;
+    const auto it = values.find(add_transport_config::Port);
+    return it != values.end() && it->second != add_transport_config::UnsetPort;
+}
+
 void AddTransportConfigImpl::freezeTransportOptions()
 {
     objPtr.getPropertyValue(nested_transport_options::AvailableTransportOptions).freeze();
@@ -317,6 +351,31 @@ void AddTransportConfigImpl::readUnsetPortAsSelectedOptionPort()
         if (args.getValue() == add_transport_config::UnsetPort)
             args.setValue(sender.asPtr<IAddTransportConfig>().getTransportOption().getPort());
     };
+}
+
+void AddTransportConfigImpl::trackExplicitSelection()
+{
+    const auto trackOptionWrite = [](const PropertyObjectPtr& sender, const PropertyValueEventArgsPtr& args)
+    {
+        const auto impl = dynamic_cast<AddTransportConfigImpl*>(sender.getObject());
+        const bool set = (args.getPropertyEventType() == PropertyEventType::Update);
+        if (!set && impl->portSet())
+        {
+            DAQ_THROW_EXCEPTION(InvalidStateException, add_transport_config::PortNeedsOption);
+        }
+        impl->transportOptionSet = set;
+    };
+    const auto checkPortWrite = [](const PropertyObjectPtr& sender, const PropertyValueEventArgsPtr& args)
+    {
+        const auto impl = dynamic_cast<AddTransportConfigImpl*>(sender.getObject());
+        const bool set = (args.getPropertyEventType() == PropertyEventType::Update) && (args.getValue() != add_transport_config::UnsetPort);
+        if (set && !impl->transportOptionSet)
+        {
+            DAQ_THROW_EXCEPTION(InvalidStateException, add_transport_config::PortNeedsOption);
+        }
+    };
+    objPtr.getOnPropertyValueWrite(add_transport_config::TransportOption) += trackOptionWrite;
+    objPtr.getOnPropertyValueWrite(add_transport_config::Port) += checkPortWrite;
 }
 
 OPENDAQ_REGISTER_DESERIALIZE_FACTORY(AddTransportConfigImpl)

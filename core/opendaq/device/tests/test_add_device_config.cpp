@@ -254,6 +254,11 @@ TEST_F(AddDeviceConfigTest, SetConnectionString)
         ASSERT_THROW(configPrivate.setConnectionString(connectionString), InvalidParameterException);
     }
 
+    const auto implicit = AddDeviceConfig(createDeviceTypeWithTransportOptions(typeTransportOptions()), nullptr, true);
+    implicit.asPtr<IAddDeviceConfigPrivate>().setConnectionString("dev://host:7425");
+    ASSERT_EQ(implicit.getTransportConfig().getPort(), 7425);
+    ASSERT_TRUE(implicit.getTransportConfig().asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+
     transportConfig.setTransportOption("ws-tls");
     configPrivate.setConnectionString("dev://host");
     ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
@@ -835,6 +840,7 @@ TEST_F(AddDeviceConfigTest, BindUnsetsTransportPortEqualToCapabilityPort)
 
     const auto otherType = createDeviceTypeWithTransportOptions(TransportOptionsById({TestTransportOption("wss", 7414)}));
     const auto unknownOption = AddDeviceConfig(otherType, nullptr, true);
+    unknownOption.getTransportConfig().setTransportOption("wss");
     unknownOption.getTransportConfig().setPort(8414);
     const auto withUnknown = List<IServerCapability>(
         createCapability("dev", TransportOptionsById({TestTransportOption("plain", 8420), TestTransportOption("wss", 8414)})));

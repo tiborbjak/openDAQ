@@ -37,6 +37,9 @@ BEGIN_NAMESPACE_OPENDAQ
  * @brief Selects the transport option and the port that a device or a streaming connects over.
  *
  * The `TransportOption` selection holds the ID of the selected option, the first listed option by default.
+ * `TransportOption` is implicit until it is written.
+ * Selecting null or clearing `TransportOption` makes it implicit again and selects the first listed option.
+ * `Port` can only be written while `TransportOption` is explicit, and `TransportOption` can't be made implicit while `Port` is explicit.
  * `Port` is implicit until it is written: it reads as the port of the selected option, so it follows the selection.
  * A written port is explicit, whatever value it was written with, and stays when another option is selected.
  * Writing -1 or clearing `Port` makes it implicit again.
@@ -59,8 +62,9 @@ DECLARE_OPENDAQ_INTERFACE(IAddTransportConfig, IBaseObject)
 
     /*!
      * @brief Selects a listed transport option.
-     * @param id The ID of the option
+     * @param id The ID of the option, or null to make the option implicit again
      * @retval OPENDAQ_ERR_NOTFOUND when no listed option has the ID.
+     * @retval OPENDAQ_ERR_INVALIDSTATE when the ID is null and the port is explicit.
      */
     virtual ErrCode INTERFACE_FUNC setTransportOption(IString* id) = 0;
 
@@ -74,6 +78,7 @@ DECLARE_OPENDAQ_INTERFACE(IAddTransportConfig, IBaseObject)
      * @brief Sets the port to connect at, whichever option is selected.
      * @param port The port, or -1 to make the port follow the selected option again
      * @retval OPENDAQ_ERR_INVALIDPARAMETER when the port is neither -1 nor between 0 and 65535.
+     * @retval OPENDAQ_ERR_INVALIDSTATE when the port is not -1 and the transport option is implicit.
      */
     virtual ErrCode INTERFACE_FUNC setPort(Int port) = 0;
 

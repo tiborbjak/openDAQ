@@ -45,8 +45,11 @@ public:
     ErrCode INTERFACE_FUNC getPort(Int* port) override;
 
     ErrCode INTERFACE_FUNC isPortSet(Bool* isSet) override;
+    ErrCode INTERFACE_FUNC isTransportOptionSet(Bool* isSet) override;
 
     ErrCode INTERFACE_FUNC clone(IPropertyObject** cloned) override;
+
+    ErrCode INTERFACE_FUNC updateInternal(ISerializedObject* obj, IBaseObject* context) override;
 
     ErrCode INTERFACE_FUNC getSerializeId(ConstCharPtr* id) const override;
 
@@ -92,6 +95,9 @@ public:
      * None selects the first listed option, with the port implicit.
      * Any other mode throws NotFoundException.
      * Without type options nothing is listed, so a None option gives a null config.
+     *
+     * The saved option is loaded before the saved port.
+     * `updateInternal` only resets the selection, to an implicit option and port.
      */
     static void LoadSelection(const SerializedObjectPtr& saved,
                               const AddTransportConfigPtr& config,
@@ -121,8 +127,12 @@ private:
                                            const DictPtr<IString, ITransportOption>& typeOptions,
                                            const DictPtr<IString, ITransportOption>& transportOptions);
 
+    bool portSet();
     void freezeTransportOptions();
     void readUnsetPortAsSelectedOptionPort();
+    void trackExplicitSelection();
+
+    bool transportOptionSet = false;
 };
 
 namespace nested_transport_config

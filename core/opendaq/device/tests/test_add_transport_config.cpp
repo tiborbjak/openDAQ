@@ -45,6 +45,11 @@ protected:
         ASSERT_EQ(config.asPtr<IAddTransportConfigPrivate>().isPortSet(), portSet);
     }
 
+    static void expectTransportOptionSet(const AddTransportConfigPtr& config, bool optionSet)
+    {
+        ASSERT_EQ(config.asPtr<IAddTransportConfigPrivate>().isTransportOptionSet(), optionSet);
+    }
+
     static void expectOptionsFrozen(const AddTransportConfigPtr& config)
     {
         const PropertyObjectPtr container = config.asPtr<IPropertyObject>().getPropertyValue("AvailableTransportOptions");
@@ -88,6 +93,47 @@ TEST_F(AddTransportConfigTest, Defaults)
     expectOptionsFrozen(config);
     expectSelection(config, "plain", 7420);
     expectPortSet(config, false);
+    expectTransportOptionSet(config, false);
+}
+
+TEST_F(AddTransportConfigTest, TransportOptionWrittenWithItsCurrentValueIsSet)
+{
+    config.setTransportOption("plain");
+    expectTransportOptionSet(config, true);
+
+    config.setTransportOption(nullptr);
+    expectSelection(config, "plain", 7420);
+    expectTransportOptionSet(config, false);
+
+    config.asPtr<IPropertyObject>().setPropertyValue("TransportOption", "ws-tls");
+    expectTransportOptionSet(config, true);
+
+    config.asPtr<IPropertyObject>().clearPropertyValue("TransportOption");
+    expectSelection(config, "plain", 7420);
+    expectTransportOptionSet(config, false);
+}
+
+TEST_F(AddTransportConfigTest, PortNeedsSetTransportOption)
+{
+    const auto obj = config.asPtr<IPropertyObject>();
+    ASSERT_THROW(config.setPort(9000), InvalidStateException);
+    ASSERT_THROW(obj.setPropertyValue("Port", 9000), InvalidStateException);
+    obj.beginUpdate();
+    config.setPort(9000);
+    ASSERT_THROW(obj.endUpdate(), InvalidStateException);
+    config.setPort(-1);
+    expectPortSet(config, false);
+
+    config.setTransportOption("ws-tls");
+    config.setPort(9000);
+    ASSERT_THROW(config.setTransportOption(nullptr), InvalidStateException);
+    ASSERT_THROW(obj.clearPropertyValue("TransportOption"), InvalidStateException);
+    expectSelection(config, "ws-tls", 9000);
+    expectTransportOptionSet(config, true);
+
+    config.setPort(-1);
+    config.setTransportOption(nullptr);
+    expectTransportOptionSet(config, false);
 }
 
 TEST_F(AddTransportConfigTest, PortFollowsSelectedOption)
@@ -113,6 +159,7 @@ TEST_F(AddTransportConfigTest, PortFollowsSelectedOption)
 
 TEST_F(AddTransportConfigTest, PortWrittenWithItsCurrentValueIsSet)
 {
+    config.setTransportOption("plain");
     config.setPort(7420);
     config.setTransportOption("ws-tls");
     expectSelection(config, "ws-tls", 7420);
@@ -122,8 +169,8 @@ TEST_F(AddTransportConfigTest, PortWrittenWithItsCurrentValueIsSet)
 TEST_F(AddTransportConfigTest, PropertyViewMatchesTypedGetters)
 {
     const auto obj = config.asPtr<IPropertyObject>();
-    obj.setPropertyValue("Port", 7420);
     obj.setPropertyValue("TransportOption", "ws-tls");
+    obj.setPropertyValue("Port", 7420);
     expectSelection(config, "ws-tls", 7420);
     ASSERT_EQ(obj.getPropertyValue("Port"), 7420);
     expectPortSet(config, true);
@@ -190,6 +237,7 @@ TEST_F(AddTransportConfigTest, Clone)
     expectOptionsFrozen(cloned);
 
     cloned.setPort(-1);
+    expectTransportOptionSet(cloned, true);
     cloned.setTransportOption("plain");
     expectSelection(cloned, "plain", 7420);
     expectSelection(config, "ws-tls", 9000);
@@ -208,6 +256,10 @@ TEST_F(AddTransportConfigTest, SerializeRoundTrip)
 
     deserialized.setTransportOption("plain");
     expectSelection(deserialized, "plain", 7420);
+
+    config.setPort(9000);
+    const AddTransportConfigPtr withPort = JsonDeserializer().deserialize(serialize(config)).asPtr<IAddTransportConfig>();
+    expectTransportOptionSet(withPort, true);
 }
 
 TEST_F(AddTransportConfigTest, SavedFormHoldsSelectionOnceAndSecurityModeAndLeavesOutOptionsAndUnsetPort)
@@ -252,6 +304,7 @@ TEST_F(AddTransportConfigTest, SavedFormDoesNotDeserialize)
 {
     ASSERT_THROW(JsonDeserializer().deserialize(save(config)), NotFoundException);
 
+    config.setTransportOption("plain");
     config.setPort(9000);
     ASSERT_THROW(JsonDeserializer().deserialize(save(config)), NotFoundException);
 }
@@ -286,6 +339,7 @@ TEST_F(AddTransportConfigTest, FollowCapabilityPortUnsetsPortEqualToCapabilityPo
     AddTransportConfigImpl::FollowCapabilityPort(tracking, capabilityOptions);
     expectSelection(tracking, "ws-tls", 8421);
     expectPortSet(tracking, false);
+    expectTransportOptionSet(tracking, true);
 
     tracking.setTransportOption("plain");
     expectSelection(tracking, "plain", 8420);
@@ -322,6 +376,7 @@ TEST_F(AddTransportConfigTest, LoadIntoExistingConfigResetsPortAndLoadsSelection
 {
     const auto typeOptions = config.getAvailableTransportOptions();
     const auto loaded = createConfig(typeOptions);
+    loaded.setTransportOption("plain");
     loaded.setPort(9000);
     config.setTransportOption("ws-tls");
 
@@ -424,6 +479,7 @@ TEST_F(AddTransportConfigTest, BindKeepsSelectionWithSetPortTheCapabilityDoesNot
     expectPortSet(loaded, true);
     expectOptionsFrozen(loaded);
 
+    config.setTransportOption("plain");
     config.setPort(9000);
     const auto inTypeOrder = bind(save(config), typeOptions, createOptions({{"ws-tls", 8421}}));
     const auto inTypeOrderOptions = inTypeOrder.getAvailableTransportOptions();
