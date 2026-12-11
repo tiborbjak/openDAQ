@@ -42,14 +42,19 @@ void validateConnectionString(const StringPtr& connectionString)
 }
 }
 
-AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType, const ListPtr<IServerCapability>& capabilities)
+AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType,
+                                               const ListPtr<IServerCapability>& capabilities,
+                                               const StringPtr& connectionString)
     : AddStreamingConfigImpl(streamingType, Partial())
 {
     Super::addProperty(StringPropertyBuilder(add_streaming_config::ConnectionString, "").setReadOnly(true).build());
     Super::addProperty(ObjectProperty(add_streaming_config::TypeConfig, streamingType.createDefaultConfig()));
     if (const auto authenticationConfig = streamingType.createAuthenticationConfig(); authenticationConfig.assigned())
         Super::addProperty(ObjectProperty(add_streaming_config::AuthenticationConfig, authenticationConfig));
-    nested_transport_config::add(objPtr, streamingType, getCapabilityTransportOptions(capabilities, streamingType.getConnectionStringPrefix()));
+    add_streaming_config::validateConnectionString(connectionString);
+    const StringPtr prefix = streamingType.getConnectionStringPrefix();
+    nested_transport_config::add(objPtr, streamingType, getCapabilityTransportOptions(capabilities, prefix));
+    initConnectionString(objPtr, streamingType.getId(), prefix, connectionString, capabilities);
 }
 
 AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType, Partial)
@@ -239,9 +244,12 @@ ErrCode AddStreamingConfigImpl::serializePropertyValue(const StringPtr& name,
 
 #if !defined(BUILDING_STATIC_LIBRARY)
 
-extern "C" ErrCode PUBLIC_EXPORT createAddStreamingConfig(IAddStreamingConfig** objTmp, IStreamingType* streamingType, IList* capabilities)
+extern "C" ErrCode PUBLIC_EXPORT createAddStreamingConfig(IAddStreamingConfig** objTmp,
+                                                          IStreamingType* streamingType,
+                                                          IList* capabilities,
+                                                          IString* connectionString)
 {
-    return daq::createObject<IAddStreamingConfig, AddStreamingConfigImpl>(objTmp, streamingType, capabilities);
+    return daq::createObject<IAddStreamingConfig, AddStreamingConfigImpl>(objTmp, streamingType, capabilities, connectionString);
 }
 
 #endif

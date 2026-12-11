@@ -10,6 +10,7 @@
 #include <opendaq/address_info_utils.h>
 #include <opendaq/component_type_builder_factory.h>
 #include <opendaq/device_info_factory.h>
+#include <opendaq/device_info_internal_ptr.h>
 #include <coreobjects/property_object_factory.h>
 #include <coreobjects/property_factory.h>
 #include <coreobjects/property_object_internal_ptr.h>
@@ -85,6 +86,15 @@ protected:
                                                 ProtocolType protocolType = ProtocolType::Configuration)
     {
         return ServerCapability(prefix, prefix, protocolType).setPrefix(prefix).setAvailableTransportOptions(transportOptions);
+    }
+
+    static DeviceInfoPtr createDeviceInfo(const StringPtr& connectionString,
+                                          const ListPtr<IServerCapability>& capabilities = List<IServerCapability>())
+    {
+        auto info = DeviceInfo(connectionString);
+        for (const auto& capability : capabilities)
+            info.asPtr<IDeviceInfoInternal>().addServerCapability(capability);
+        return info;
     }
 
     static AddDeviceConfigPtr createLinkedConfig()
@@ -172,7 +182,7 @@ TEST_F(AddDeviceConfigTest, TransportConfigListsTypeOptionsTheCapabilityLists)
 
     const auto capabilities = List<IServerCapability>(createCapability("other", TransportOptionsById({TestTransportOption("plain", 1)})),
                                                       createCapability("dev", TransportOptionsById({TestTransportOption("ws-tls", 8421)})));
-    const auto transportConfig = AddDeviceConfig(deviceType, nullptr, true, capabilities).getTransportConfig();
+    const auto transportConfig = AddDeviceConfig(deviceType, nullptr, true, createDeviceInfo("", capabilities)).getTransportConfig();
     ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("ws-tls"));
     ASSERT_EQ(transportConfig.getPort(), 8421);
 }
@@ -189,7 +199,7 @@ TEST_F(AddDeviceConfigTest, TransportConfigListsAllTypeOptionsWithoutMatchingCap
 
     for (const auto& capabilities : {capabilityWithoutOptions, otherPrefixOnly, capabilityWithOtherOptions})
     {
-        const auto transportConfig = AddDeviceConfig(deviceType, nullptr, true, capabilities).getTransportConfig();
+        const auto transportConfig = AddDeviceConfig(deviceType, nullptr, true, createDeviceInfo("", capabilities)).getTransportConfig();
         ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("plain", "ws-tls"));
     }
 }
@@ -263,6 +273,50 @@ TEST_F(AddDeviceConfigTest, SetConnectionString)
     configPrivate.setConnectionString("dev+plain://host");
     ASSERT_EQ(transportConfig.getTransportOption().getId(), "plain");
     ASSERT_FALSE(transportConfig.asPtr<IAddTransportConfigPrivate>().isPortSet());
+}
+
+TEST_F(AddDeviceConfigTest, ConnectionStringSetsDefaults)
+{
+    const auto withoutTransport =
+        AddDeviceConfig(createDeviceType(DeviceKind::Adapter), nullptr, true, createDeviceInfo("dev://[::1]:9999?Port=7500&Unknown=1"));
+    ASSERT_EQ(withoutTransport.getPrimaryAddressType(), AddressType::IPv6);
+    ASSERT_EQ(withoutTransport.getTypeConfig().getPropertyValue("Port"), 7500);
+    ASSERT_EQ(withoutTransport.getConnectionString(), "dev://[::1]:9999");
+    ASSERT_THROW(AddDeviceConfig(createDeviceType(DeviceKind::Adapter), nullptr, true, createDeviceInfo("dev+ws://host")),
+                 NotFoundException);
+
+    const auto deviceType = createDeviceTypeWithTransportOptions(typeTransportOptions());
+    const auto transportConfigFor =
+        [&deviceType](const StringPtr& connectionString, const ListPtr<IServerCapability>& capabilities = List<IServerCapability>())
+    {
+        const auto config = AddDeviceConfig(deviceType, nullptr, true, createDeviceInfo(connectionString, capabilities));
+        return config.getTransportConfig();
+    };
+
+    const auto defaultPort = transportConfigFor("dev://127.0.0.1:7420");
+    ASSERT_EQ(defaultPort.getTransportOption().getId(), "plain");
+    ASSERT_TRUE(defaultPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto otherOptionPort = transportConfigFor("dev://127.0.0.1:7421");
+    ASSERT_EQ(otherOptionPort.getTransportOption().getId(), "plain");
+    ASSERT_EQ(otherOptionPort.getPort(), 7421);
+    ASSERT_TRUE(otherOptionPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto named = transportConfigFor("dev+ws-tls://127.0.0.1:7420");
+    ASSERT_EQ(named.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(named.getPort(), 7420);
+
+    ASSERT_FALSE(transportConfigFor("daq://openDAQ_sim01:9999").asPtr<IAddTransportConfigPrivate>().isPortSet());
+    ASSERT_THROW(transportConfigFor("dev+other://127.0.0.1"), NotFoundException);
+
+    const auto capabilities = List<IServerCapability>(createCapability("dev", TransportOptionsById({TestTransportOption("plain", 7500)})));
+    const auto advertisedPort = transportConfigFor("dev://127.0.0.1:7500", capabilities);
+    ASSERT_EQ(advertisedPort.getPort(), 7500);
+    ASSERT_FALSE(advertisedPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto typePortWithCapability = transportConfigFor("dev://127.0.0.1:7420", capabilities);
+    ASSERT_EQ(typePortWithCapability.getPort(), 7420);
+    ASSERT_TRUE(typePortWithCapability.asPtr<IAddTransportConfigPrivate>().isPortSet());
 }
 
 // The remote mark of an add made by a remote client is kept only by the config it was set on
@@ -563,17 +617,36 @@ TEST_F(AddDeviceConfigTest, StreamingConfigConnectionStringIsReadOnlyAndNotSaved
     ASSERT_EQ(serializeForUpdate(deviceConfig).find("ConnectionString"), std::string::npos);
 }
 
+TEST_F(AddDeviceConfigTest, StreamingConfigSetsValuesFromConnectionString)
+{
+    const auto withoutTransport = AddStreamingConfig(createStreamingType("a"), nullptr, "other://host:7500?Id=changed");
+    ASSERT_EQ(withoutTransport.getConnectionString(), "a://host:7500");
+    ASSERT_EQ(withoutTransport.getTypeConfig().getPropertyValue("Id"), "changed");
+
+    const auto withTransport = AddStreamingConfig(createStreamingTypeWithTransportOptions("a"), nullptr, "a+ws-tls://host:7500");
+    ASSERT_EQ(withTransport.getConnectionString(), "a://host");
+    ASSERT_EQ(withTransport.getTransportConfig().getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(withTransport.getTransportConfig().getPort(), 7500);
+
+    const auto capabilities =
+        List<IServerCapability>(createCapability("a", TransportOptionsById({TestTransportOption("plain", 7500)}), ProtocolType::Streaming));
+    const auto advertisedPort =
+        AddStreamingConfig(createStreamingTypeWithTransportOptions("a"), capabilities, "a://host:7500").getTransportConfig();
+    ASSERT_EQ(advertisedPort.getPort(), 7500);
+    ASSERT_FALSE(advertisedPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
+}
+
 TEST_F(AddDeviceConfigTest, StreamingConfigRejectsPrefixOnlyAndSmartConnectionStrings)
 {
-    const auto config = AddStreamingConfig(createStreamingType("a"));
-    const auto configPrivate = config.asPtr<IAddStreamingConfigPrivate>();
     for (const auto& connectionString : {"a://", "", "daq://openDAQ_sim01"})
     {
         SCOPED_TRACE(connectionString);
-        ASSERT_THROW(configPrivate.setConnectionString(connectionString), InvalidParameterException);
+        ASSERT_THROW(AddStreamingConfig(createStreamingType("a"), nullptr, connectionString), InvalidParameterException);
     }
 
-    ASSERT_FALSE(config.getConnectionString().assigned());
+    const auto config = AddStreamingConfig(createStreamingType("a"), nullptr, "a://host");
+    ASSERT_THROW(config.asPtr<IAddStreamingConfigPrivate>().setConnectionString("daq://openDAQ_sim01"), InvalidParameterException);
+    ASSERT_EQ(config.getConnectionString(), "a://host");
 }
 
 TEST_F(AddDeviceConfigTest, StreamingTransportConfigListsTypeOptionsTheCapabilityLists)
@@ -584,8 +657,10 @@ TEST_F(AddDeviceConfigTest, StreamingTransportConfigListsTypeOptionsTheCapabilit
 
     const auto capabilities = List<IServerCapability>(
         createCapability("a", TransportOptionsById({TestTransportOption("ws-tls", 8421)}), ProtocolType::Streaming));
-    const auto config =
-        AddDeviceConfig(createDeviceType(DeviceKind::Mirrored), Dict<IString, IStreamingType>({{"a", streamingType}}), true, capabilities);
+    const auto config = AddDeviceConfig(createDeviceType(DeviceKind::Mirrored),
+                                        Dict<IString, IStreamingType>({{"a", streamingType}}),
+                                        true,
+                                        createDeviceInfo("", capabilities));
     const auto transportConfig = config.getStreamingOptions().getAvailableStreamingConfigs().get("a").getTransportConfig();
     ASSERT_EQ(transportConfig.getAvailableTransportOptions().getKeyList(), List<IString>("ws-tls"));
     ASSERT_EQ(transportConfig.getPort(), 8421);

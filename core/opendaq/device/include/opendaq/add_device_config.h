@@ -20,6 +20,7 @@
 #include <opendaq/add_streaming_options.h>
 #include <opendaq/add_transport_config.h>
 #include <opendaq/address_info.h>
+#include <opendaq/device_info.h>
 
 BEGIN_NAMESPACE_OPENDAQ
 
@@ -124,11 +125,11 @@ DECLARE_OPENDAQ_INTERFACE(IAddDeviceConfig, IBaseObject)
  * @{
  */
 
-// [templateType(capabilities, IServerCapability)]
 // [templateType(streamingTypes, IString, IStreamingType)]
 /*!
  * @brief Creates an add device config with the default config of the Device type.
  * @retval OPENDAQ_ERR_INVALIDPARAMETER when the Device type is Mirrored or Unspecified and a listed Streaming type ID is reserved.
+ * @retval OPENDAQ_ERR_INVALIDPARAMETER when the device info's connection string can't be parsed.
  */
 //[factory(Hide)]
 OPENDAQ_DECLARE_CLASS_FACTORY(
@@ -136,7 +137,7 @@ OPENDAQ_DECLARE_CLASS_FACTORY(
     IDeviceType*, deviceType,
     IDict*, streamingTypes,
     Bool, scanOnAdd,
-    IList*, capabilities
+    IDeviceInfo*, deviceInfo
 )
 
 /*!@}*/

@@ -890,6 +890,10 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
     else if (const auto info = findDiscoveredDeviceInfo(connectionStringPtr); info.assigned())
         capabilities = info.getServerCapabilities();
 
+    const DeviceInfoConfigPtr deviceInfo = DeviceInfo(connectionStringPtr);
+    for (const auto& capability : capabilities)
+        deviceInfo.asPtr<IDeviceInfoInternal>().addServerCapability(capability);
+
     // Turn the input into an add device config. No code below reads the input config.
     const auto selectDeviceType = [&]() -> DeviceTypePtr
     {
@@ -920,8 +924,8 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
 
         const auto deviceType = selectDeviceType();
         if (inputConfig.assigned())
-            return fromLegacyAddDeviceConfig(inputConfig, deviceType, streamingTypes, scanOnAdd, loggerComponent, capabilities);
-        return createAddDeviceConfigForType(deviceType, capabilities, streamingTypes);
+            return fromLegacyAddDeviceConfig(inputConfig, deviceType, streamingTypes, scanOnAdd, loggerComponent, deviceInfo);
+        return createAddDeviceConfigForType(deviceType, deviceInfo, streamingTypes);
     };
 
     const AddDeviceConfigPtr unboundAddDeviceConfig = toAddDeviceConfig();
@@ -1518,15 +1522,15 @@ ErrCode ModuleManagerImpl::createAddDeviceConfig(IAddDeviceConfig** config,
             checkErrorInfo(getAvailableStreamingTypes(&candidateTypes));
 
         const auto deviceType = chooseDeviceType(infoPtr, prefixPtr, deviceTypes);
-        *config = createAddDeviceConfigForType(deviceType, infoPtr.getServerCapabilities(), candidateTypes).detach();
+        *config = createAddDeviceConfigForType(deviceType, infoPtr, candidateTypes).detach();
     });
 }
 
 AddDeviceConfigPtr ModuleManagerImpl::createAddDeviceConfigForType(const DeviceTypePtr& deviceType,
-                                                                   const ListPtr<IServerCapability>& capabilities,
+                                                                   const DeviceInfoPtr& deviceInfo,
                                                                    const DictPtr<IString, IStreamingType>& streamingTypes) const
 {
-    return AddDeviceConfig(deviceType, getListableStreamingTypes(streamingTypes, loggerComponent), scanOnAdd, capabilities);
+    return AddDeviceConfig(deviceType, getListableStreamingTypes(streamingTypes, loggerComponent), scanOnAdd, deviceInfo);
 }
 
 ErrCode ModuleManagerImpl::createBoundAddDeviceConfig(IAddDeviceConfig** config,

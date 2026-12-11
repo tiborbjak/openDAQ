@@ -15,10 +15,34 @@
  */
 #pragma once
 #include <opendaq/utils/connection_string_fields.h>
+#include <opendaq/server_capability_ptr.h>
 #include <coreobjects/property_object_ptr.h>
+#include <coretypes/list_ptr.h>
 #include <coretypes/stringobject.h>
 
 BEGIN_NAMESPACE_OPENDAQ
+
+/*!
+ * @brief Sets the `ConnectionString` and the values of a new add device or add streaming config from a connection string.
+ * @param config The add config
+ * @param typeId The ID of the config's type
+ * @param prefix The connection string prefix of the config's type
+ * @param connectionString The connection string
+ * @param capabilities The server capabilities of the device
+ * @returns The fields of the normalised connection string
+ * @throws InvalidParameterException when the connection string can't be parsed.
+ * @throws NotFoundException when the explicit transport option is not one the config lists.
+ *
+ * An unassigned, empty or prefix-only connection string leaves the config unchanged.
+ * A port without an explicit transport option selects the legacy transport option.
+ * A port that the capability advertises for the selected transport option is not set.
+ * `PrimaryAddressType` is left to the caller.
+ */
+utils::ConnectionStringFields initConnectionString(const PropertyObjectPtr& config,
+                                                   const StringPtr& typeId,
+                                                   const StringPtr& prefix,
+                                                   const StringPtr& connectionString,
+                                                   const ListPtr<IServerCapability>& capabilities);
 
 /*!
  * @brief Sets the `ConnectionString` and the values of an add device or add streaming config from a connection string.

@@ -9,6 +9,7 @@
 #include <coretypes/json_serializer_factory.h>
 #include <coretypes/json_deserializer_factory.h>
 #include <opendaq/authentication_config_ptr.h>
+#include <opendaq/utils/connection_string_fields.h>
 
 BEGIN_NAMESPACE_OPENDAQ
 
@@ -33,6 +34,25 @@ DictPtr<Int, IString> addressTypeNames()
         names.set(static_cast<Int>(type), getAddressTypeName(type));
     return names;
 }
+}
+
+AddDeviceConfigImpl::AddDeviceConfigImpl(const DeviceTypePtr& deviceType,
+                                         const DictPtr<IString, IStreamingType>& streamingTypes,
+                                         Bool scanOnAdd,
+                                         const DeviceInfoPtr& deviceInfo)
+    : AddDeviceConfigImpl(
+          deviceType, streamingTypes, scanOnAdd, deviceInfo.assigned() ? deviceInfo.getServerCapabilities() : ListPtr<IServerCapability>())
+{
+    if (!deviceInfo.assigned())
+        return;
+
+    const auto fields = initConnectionString(objPtr,
+                                             deviceType.getId(),
+                                             deviceType.getConnectionStringPrefix(),
+                                             deviceInfo.getConnectionString(),
+                                             deviceInfo.getServerCapabilities());
+    if (const auto addressType = toAddressType(fields.addressKind); addressType.has_value())
+        checkErrorInfo(setPrimaryAddressType(addressType.value()));
 }
 
 AddDeviceConfigImpl::AddDeviceConfigImpl(const DeviceTypePtr& deviceType,
@@ -372,9 +392,10 @@ extern "C" ErrCode PUBLIC_EXPORT createAddDeviceConfig(IAddDeviceConfig** objTmp
                                                        IDeviceType* deviceType,
                                                        IDict* streamingTypes,
                                                        Bool scanOnAdd,
-                                                       IList* capabilities)
+                                                       IDeviceInfo* deviceInfo)
 {
-    return daq::createObject<IAddDeviceConfig, AddDeviceConfigImpl>(objTmp, deviceType, streamingTypes, scanOnAdd, capabilities);
+    return daq::createObject<IAddDeviceConfig, AddDeviceConfigImpl>(
+        objTmp, deviceType, streamingTypes, scanOnAdd, DeviceInfoPtr::Borrow(deviceInfo));
 }
 
 extern "C" ErrCode PUBLIC_EXPORT createBoundAddDeviceConfig(IAddDeviceConfig** objTmp,

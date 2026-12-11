@@ -17,6 +17,7 @@
 #include <opendaq/add_device_config_ptr.h>
 #include <opendaq/add_device_config_private.h>
 #include <opendaq/add_streaming_config_ptr.h>
+#include <opendaq/device_info_ptr.h>
 #include <opendaq/device_type_ptr.h>
 #include <opendaq/server_capability_ptr.h>
 #include <opendaq/streaming_type_ptr.h>
@@ -37,10 +38,19 @@ BEGIN_NAMESPACE_OPENDAQ
  * @param deviceType The Device type
  * @param streamingTypes The available Streaming types, keyed by Streaming type ID
  * @param scanOnAdd The initial ScanOnAdd value
- * @param capabilities The server capabilities of the device
+ * @param deviceInfo The device info
  * @retval OPENDAQ_ERR_INVALIDPARAMETER when the Device type is Mirrored or Unspecified and a listed Streaming type ID is reserved.
+ * @retval OPENDAQ_ERR_INVALIDPARAMETER when the device info's connection string can't be parsed.
+ * @retval OPENDAQ_ERR_NOTFOUND when the connection string names a transport option the config doesn't list.
  *
- * When capabilities are given, the Streaming types and transport options are filtered by them.
+ * When the device info has server capabilities, the Streaming types and transport options are filtered by them.
+ * The device info's connection string sets the config's defaults.
+ * An IPv4 or IPv6 address sets `PrimaryAddressType`.
+ * Each option sets the type config property of the same name, if there is one.
+ * A transport option after `+` in the prefix is selected.
+ * Without one, a port selects the legacy option.
+ * A port is set in the transport config, unless a server capability advertises it for the selected option.
+ * A `daq://` address sets no port.
  * The streaming types are ignored unless the Device type is Mirrored or Unspecified.
  * Such a config has streaming options also when no streaming types are given.
  * Its streaming options select `Auto`.
@@ -48,9 +58,9 @@ BEGIN_NAMESPACE_OPENDAQ
 inline AddDeviceConfigPtr AddDeviceConfig(const DeviceTypePtr& deviceType,
                                           const DictPtr<IString, IStreamingType>& streamingTypes,
                                           Bool scanOnAdd,
-                                          const ListPtr<IServerCapability>& capabilities = nullptr)
+                                          const DeviceInfoPtr& deviceInfo = nullptr)
 {
-    AddDeviceConfigPtr obj(AddDeviceConfig_Create(deviceType, streamingTypes, scanOnAdd, capabilities));
+    AddDeviceConfigPtr obj(AddDeviceConfig_Create(deviceType, streamingTypes, scanOnAdd, deviceInfo));
     return obj;
 }
 
@@ -78,13 +88,16 @@ inline AddDeviceConfigPtr BoundAddDeviceConfig(const SerializedObjectPtr& saved,
  * @brief Creates a streaming config with the default config of the Streaming type.
  * @param streamingType The Streaming type
  * @param capabilities The server capabilities of the device
+ * @param connectionString The connection string of the streaming
  *
  * When capabilities are given, the transport config lists only the options that the capability with the type's prefix also lists.
+ * The connection string sets the config's defaults as the device info's connection string does for `AddDeviceConfig`.
  */
 inline AddStreamingConfigPtr AddStreamingConfig(const StreamingTypePtr& streamingType,
-                                                const ListPtr<IServerCapability>& capabilities = nullptr)
+                                                const ListPtr<IServerCapability>& capabilities = nullptr,
+                                                const StringPtr& connectionString = nullptr)
 {
-    AddStreamingConfigPtr obj(AddStreamingConfig_Create(streamingType, capabilities));
+    AddStreamingConfigPtr obj(AddStreamingConfig_Create(streamingType, capabilities, connectionString));
     return obj;
 }
 

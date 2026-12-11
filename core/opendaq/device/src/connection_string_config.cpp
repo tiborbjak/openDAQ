@@ -1,5 +1,7 @@
 #include <opendaq/connection_string_config.h>
 #include <opendaq/add_transport_config_impl.h>
+#include <opendaq/authentication_config_ptr.h>
+#include <opendaq/streaming_type_utils.h>
 #include <coreobjects/property_object_protected_ptr.h>
 
 BEGIN_NAMESPACE_OPENDAQ
@@ -41,6 +43,20 @@ static utils::ConnectionStringFields apply(const PropertyObjectPtr& config,
                                                                        String(fields.toString()));
     return fields;
 }
+}
+
+utils::ConnectionStringFields initConnectionString(const PropertyObjectPtr& config,
+                                                   const StringPtr& typeId,
+                                                   const StringPtr& prefix,
+                                                   const StringPtr& connectionString,
+                                                   const ListPtr<IServerCapability>& capabilities)
+{
+    if (!connectionString.assigned() || connectionString.getLength() == 0 || utils::isPrefix(connectionString))
+        return utils::ConnectionStringFields();
+
+    const auto fields = connection_string_config::apply(config, typeId, prefix, connectionString);
+    nested_transport_config::followCapabilityPort(config, getCapabilityTransportOptions(capabilities, prefix));
+    return fields;
 }
 
 utils::ConnectionStringFields applyConnectionString(const PropertyObjectPtr& config,

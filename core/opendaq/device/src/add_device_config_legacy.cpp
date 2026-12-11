@@ -214,7 +214,7 @@ AddDeviceConfigPtr fromLegacyAddDeviceConfig(const PropertyObjectPtr& input,
                                              const DictPtr<IString, IStreamingType>& streamingTypes,
                                              Bool scanOnAdd,
                                              const LoggerComponentPtr& loggerComponent,
-                                             const ListPtr<IServerCapability>& capabilities)
+                                             const DeviceInfoPtr& deviceInfo)
 {
     const auto legacyConfig = input.assigned() ? input : PropertyObject();
     const auto general = detail::generalOf(legacyConfig, scanOnAdd);
@@ -227,7 +227,7 @@ AddDeviceConfigPtr fromLegacyAddDeviceConfig(const PropertyObjectPtr& input,
         if (!hasStreamingSection || streamingSection.hasProperty(typeId))
             candidates.set(typeId, streamingType);
 
-    auto config = AddDeviceConfig(deviceType, getListableStreamingTypes(candidates, loggerComponent), scanOnAdd, capabilities);
+    auto config = AddDeviceConfig(deviceType, getListableStreamingTypes(candidates, loggerComponent), scanOnAdd, deviceInfo);
     config.setScanOnAdd(general.getPropertyValue(LegacyAddDeviceConfig::ScanOnAdd));
     const auto options = config.getStreamingOptions();
     const auto streamingConfigs = options.assigned() ? options.getAvailableStreamingConfigs() : Dict<IString, IAddStreamingConfig>();
@@ -244,9 +244,11 @@ AddDeviceConfigPtr fromLegacyAddDeviceConfig(const PropertyObjectPtr& input,
     const StringPtr addressType = general.getPropertyValue(LegacyAddDeviceConfig::PrimaryAddressType);
     if (addressType == LegacyAddDeviceConfig::IPv6)
         config.setPrimaryAddressType(AddressType::IPv6);
-    else if (addressType.getLength() > 0 && addressType != LegacyAddDeviceConfig::IPv4)
+    else if (addressType == LegacyAddDeviceConfig::IPv4)
+        config.setPrimaryAddressType(AddressType::IPv4);
+    else if (addressType.getLength() > 0)
     {
-        LOG_W(R"(Primary address type "{}" is unknown, IPv4 is used)", addressType);
+        LOG_W(R"(Primary address type "{}" is unknown, the default is used)", addressType);
     }
 
     if (!options.assigned())
