@@ -16,6 +16,8 @@
 #include <opendaq/device_info_factory.h>
 #include <opendaq/module_manager_utils_ptr.h>
 #include <opendaq/add_streaming_options_ptr.h>
+#include <opendaq/add_transport_config_private_ptr.h>
+#include <opendaq/authentication_method_factory.h>
 #include <opendaq/streaming_type_utils.h>
 #include <opendaq/device_info_internal_ptr.h>
 #include <opendaq/device_impl.h>
@@ -247,6 +249,7 @@ public:
     DeviceInfoConfigPtr info;
     DeviceTypePtr type;
     int scanCount = 0;
+    StringPtr lastConnectionString;
 };
 
 MockModuleInternal::MockModuleInternal()
@@ -273,6 +276,7 @@ daq::ErrCode MockModuleInternal::createDevice2(daq::IDevice** device, daq::IComp
     OPENDAQ_PARAM_NOT_NULL(params);
 
     const StringPtr connectionStringPtr = ConnectionParamsPtr::Borrow(params).getConnectionString();
+    lastConnectionString = connectionStringPtr;
     if (connectionStringPtr == "daqmock://invalid_arg")
         return DAQ_MAKE_ERROR_INFO(OPENDAQ_ERR_INVALID_ARGUMENT);
     else if (connectionStringPtr == "daqmock://not_found")
@@ -390,6 +394,31 @@ TEST_F(ModuleManagerTest, ScanOnAddDefaultEnabled)
 
     utils.createDevice("daqmock://device", nullptr);
     ASSERT_EQ(impl->scanCount, 1);
+}
+
+TEST_F(ModuleManagerTest, CreateDeviceTakesConnectionStringOfAddDeviceConfig)
+{
+    auto manager = ModuleManager("[[none]]");
+    const auto context = Context(nullptr, Logger(), nullptr, manager, nullptr);
+
+    auto module = createWithImplementation<IModule, MockModuleInternal>();
+    manager.addModule(module);
+    auto impl = reinterpret_cast<MockModuleInternal*>(module.getObject());
+    auto utils = manager.asPtr<IModuleManagerUtils>();
+
+    const PropertyObjectPtr config = utils.createAddDeviceConfig(DeviceInfo("daqmock://device/path?Option=1"));
+    utils.createDevice(nullptr, nullptr, config);
+    ASSERT_EQ(impl->lastConnectionString, "daqmock://device/path");
+
+    impl->lastConnectionString = nullptr;
+    utils.createDevice("", nullptr, config);
+    ASSERT_EQ(impl->lastConnectionString, "daqmock://device/path");
+
+    ASSERT_THROW(utils.createDevice("daqmock://device", nullptr, config), InvalidParameterException);
+
+    const PropertyObjectPtr withoutConnectionString = utils.createAddDeviceConfig(DeviceInfo("daqmock://"));
+    ASSERT_THROW(utils.createDevice(nullptr, nullptr, withoutConnectionString), ArgumentNullException);
+    ASSERT_THROW(utils.createDevice(nullptr, nullptr), ArgumentNullException);
 }
 
 TEST_F(ModuleManagerTest, ParallelDeviceCreationSuccess)
@@ -529,6 +558,7 @@ public:
         const auto paramsPtr = ConnectionParamsPtr::Borrow(params);
         createdConnectionStrings.pushBack(paramsPtr.getConnectionString());
         createdConfigs.pushBack(paramsPtr.getConfig());
+        lastLoginParameters = paramsPtr.getLoginParameters();
         if (returnDevices)
             *device = createWithImplementation<IDevice, ScanTestDevice>(NullContext(), nullptr, String("dev")).detach();
         return OPENDAQ_SUCCESS;
@@ -587,6 +617,7 @@ public:
     ListPtr<IDeviceInfo> availableDevices = List<IDeviceInfo>();
     bool failDeviceTypes = false;
     bool returnDevices = false;
+    LoginParametersPtr lastLoginParameters;
 };
 
 class ModuleManagerTypesTest : public ModuleManagerTest
@@ -819,16 +850,16 @@ TEST_F(ModuleManagerTypesTest, DeviceKindChecksParent)
         return errCode;
     };
 
-    ASSERT_EQ(create("rootdev://", parent), OPENDAQ_ERR_INVALIDPARAMETER);
-    ASSERT_EQ(create("extdev://", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
-    ASSERT_EQ(create("mirdev://", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
+    ASSERT_EQ(create("rootdev://x", parent), OPENDAQ_ERR_INVALIDPARAMETER);
+    ASSERT_EQ(create("extdev://x", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
+    ASSERT_EQ(create("mirdev://x", nullptr), OPENDAQ_ERR_INVALIDPARAMETER);
     ASSERT_EQ(lib.impl->createdConnectionStrings.getCount(), 0u);
 
-    ASSERT_EQ(create("rootdev://", nullptr), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("extdev://", parent), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("mirdev://", parent), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("unspecdev://", nullptr), OPENDAQ_SUCCESS);
-    ASSERT_EQ(create("unspecdev://", parent), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("rootdev://x", nullptr), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("extdev://x", parent), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("mirdev://x", parent), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("unspecdev://x", nullptr), OPENDAQ_SUCCESS);
+    ASSERT_EQ(create("unspecdev://x", parent), OPENDAQ_SUCCESS);
     ASSERT_EQ(lib.impl->createdConnectionStrings.getCount(), 5u);
 }
 
@@ -1022,7 +1053,7 @@ TEST_F(ModuleManagerAddConfigTest, SmartReachabilityWinsOverPrimaryAddressType)
         capability.addAddressInfo(
             AddressInfoBuilder().setAddress(type).setConnectionString(std::string("extdev://") + type).setType(type).build());
 
-    const auto info = DeviceInfo("x://s");
+    const auto info = DeviceInfo("daq://m_s");
     info.setManufacturer("m");
     info.setSerialNumber("s");
     info.asPtr<IDeviceInfoInternal>().addServerCapability(capability);
@@ -1053,7 +1084,7 @@ TEST_F(ModuleManagerAddConfigTest, SmartReachabilityWinsOverPrimaryAddressType)
         for (const auto& addressInfo : capability.getAddressInfo())
             addressInfo.asPtr<IAddressInfoPrivate>().setReachabilityStatusPrivate((addressInfo.getType() == "IPv4") ? row.ipv4 : row.ipv6);
 
-        utils.createDevice("daq://m_s", parent, config);
+        utils.createDevice("", parent, config);
         ASSERT_EQ(module->createdConnectionStrings[module->createdConnectionStrings.getCount() - 1], row.expected);
     }
 }
@@ -1217,9 +1248,21 @@ TEST_F(ModuleManagerAddConfigTest, CreateDevicePassesBoundTypeConfigWithOptions)
     ASSERT_EQ(config.getTypeConfig().getPropertyValue("Port"), 7420);
 }
 
+TEST_F(ModuleManagerAddConfigTest, CreateDeviceParsesConnectionString)
+{
+    const ModuleManagerUtilsPtr utils = manager;
+    const auto parent = Component(NullContext(), nullptr, "parent");
+
+    utils.createDevice("extdev+ws-tls://x:7421/path", parent);
+    ASSERT_EQ(module->createdConnectionStrings, List<IString>("extdev://x:7421/path"));
+
+    ASSERT_THROW(utils.createDevice("extdev://x?Port", parent), InvalidParameterException);
+    ASSERT_EQ(module->createdConnectionStrings.getCount(), 1u);
+}
+
 TEST_F(ModuleManagerAddConfigTest, CreateDeviceResolvesSmartForConfigType)
 {
-    const auto info = deviceInfo("x://smart", {{"mockdev", cfg}, {"extdev", cfg}});
+    const auto info = deviceInfo("daq://m_smart", {{"mockdev", cfg}, {"extdev", cfg}});
     info.setManufacturer("m");
     info.setSerialNumber("smart");
     module->availableDevices.pushBack(info);
@@ -1227,7 +1270,7 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceResolvesSmartForConfigType)
     const ModuleManagerUtilsPtr utils = manager;
     const auto parent = Component(NullContext(), nullptr, "parent");
 
-    utils.createDevice("daq://m_smart", parent, create(info, "extdev"));
+    utils.createDevice("", parent, create(info, "extdev"));
     ASSERT_EQ(module->createdConnectionStrings, List<IString>("extdev://extdev1"));
 
     DevicePtr device;
@@ -1244,7 +1287,7 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceStoresAuto)
     const auto parent = Component(NullContext(), nullptr, "parent");
     const auto storedConfig = [&](const AddDeviceConfigPtr& config = nullptr)
     {
-        const auto device = utils.createDevice("mockdev://dev", parent, config);
+        const auto device = utils.createDevice(config.assigned() ? "" : "mockdev://dev", parent, config);
         return device.asPtr<IComponentPrivate>(true).getComponentConfig().asPtr<IAddDeviceConfig>();
     };
 
@@ -1255,6 +1298,82 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceStoresAuto)
     const auto stored = storedConfig(config);
     ASSERT_EQ(stored.getStreamingOptions().getStreamingType(), streaming_selection::Auto);
     ASSERT_TRUE(listed(stored).empty());
+}
+
+TEST_F(ModuleManagerAddConfigTest, CreateDeviceSuppliesCredentialsOfConnectionString)
+{
+    auto config = PropertyObject();
+    config.addProperty(StringProperty("Username", ""));
+    config.addProperty(StringProperty("Password", ""));
+    module->deviceTypes.set("authdev",
+                            DeviceTypeBuilder()
+                                .setId("authdev")
+                                .setName("authdev")
+                                .setConnectionStringPrefix("authdev")
+                                .setDefaultConfig(config)
+                                .addAuthenticationMethod(StandardAnonymousAuthenticationMethod())
+                                .addAuthenticationMethod(StandardUserNamePasswordAuthenticationMethod())
+                                .build());
+
+    const ModuleManagerUtilsPtr utils = manager;
+    utils.createDevice("authdev://x?Username=user&Password=pass", Component(NullContext(), nullptr, "parent"));
+
+    const auto loginParameters = module->lastLoginParameters;
+    ASSERT_EQ(loginParameters.getAuthenticationMethod().getId(), StandardUserNamePasswordId);
+    ASSERT_EQ(loginParameters.getCredentials().get("UserName"), "user");
+    ASSERT_EQ(loginParameters.getCredentials().get("Password"), "pass");
+}
+
+TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDeviceConfig)
+{
+    module->addDeviceType("tlsdev", nullptr, DeviceKind::Adapter, typeTransportOptions());
+    module->returnDevices = true;
+
+    const ModuleManagerUtilsPtr utils = manager;
+    const auto parent = Component(NullContext(), nullptr, "parent");
+    const auto storedTransportConfig = [&](const StringPtr& connectionString, const AddDeviceConfigPtr& config = nullptr)
+    {
+        const auto device = utils.createDevice(connectionString, parent, config);
+        return device.asPtr<IComponentPrivate>(true).getComponentConfig().asPtr<IAddDeviceConfig>().getTransportConfig();
+    };
+
+    ASSERT_EQ(storedTransportConfig("tlsdev+ws-tls://x").getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(module->createdConnectionStrings[module->createdConnectionStrings.getCount() - 1], "tlsdev://x");
+
+    ASSERT_EQ(storedTransportConfig("tlsdev://x:7500", create(deviceInfo("tlsdev://"))).getPort(), 7500);
+
+    const auto addConfig = create(deviceInfo("tlsdev://"));
+    addConfig.getTransportConfig().setTransportOption("ws-tls");
+    const auto overridden = storedTransportConfig("tlsdev://x:7500", addConfig);
+    ASSERT_EQ(overridden.getTransportOption().getId(), "plain");
+    ASSERT_EQ(overridden.getPort(), 7500);
+    ASSERT_FALSE(addConfig.getConnectionString().assigned());
+
+    const auto advertised = TransportOptionsById({TestTransportOption("plain", 7420), TestTransportOption("ws-tls", 8421)});
+    const auto capability = ServerCapability("tlsdev0", "tlsdev0", cfg)
+                                .setPrefix("tlsdev")
+                                .setConnectionString("tlsdev://y:7420")
+                                .setAvailableTransportOptions(advertised);
+    const auto info = DeviceInfo("tlsdev://y:7420");
+    info.asPtr<IDeviceInfoInternal>().addServerCapability(capability);
+    module->availableDevices.pushBack(info);
+
+    const auto discovered = storedTransportConfig("tlsdev+ws-tls://y:7420");
+    ASSERT_EQ(discovered.getPort(), 8421);
+    ASSERT_FALSE(discovered.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto discoveredWithoutOption = storedTransportConfig("tlsdev://y:7420");
+    ASSERT_EQ(discoveredWithoutOption.getTransportOption().getId(), "plain");
+    ASSERT_FALSE(discoveredWithoutOption.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto withoutOptionsInfo = DeviceInfo("extdev://z:7500");
+    withoutOptionsInfo.asPtr<IDeviceInfoInternal>().addServerCapability(
+        ServerCapability("extdev0", "extdev0", cfg).setPrefix("extdev").setConnectionString("extdev://z:7500"));
+    module->availableDevices.pushBack(withoutOptionsInfo);
+
+    const auto device = utils.createDevice("extdev://z:7500", parent);
+    const AddDeviceConfigPtr stored = device.asPtr<IComponentPrivate>(true).getComponentConfig();
+    ASSERT_EQ(stored.getConnectionString(), "extdev://z:7500");
 }
 
 TEST_F(ModuleManagerAddConfigTest, CreateStreamingConfig)

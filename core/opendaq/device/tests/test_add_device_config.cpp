@@ -285,6 +285,23 @@ TEST_F(AddDeviceConfigTest, ConnectionStringSetsDefaults)
     ASSERT_THROW(AddDeviceConfig(createDeviceType(DeviceKind::Adapter), nullptr, true, createDeviceInfo("dev+ws://host")),
                  NotFoundException);
 
+    auto credentialTypeConfig = PropertyObject();
+    credentialTypeConfig.addProperty(StringProperty("Username", ""));
+    credentialTypeConfig.addProperty(StringProperty("Password", ""));
+    const auto credentialType = DeviceTypeBuilder()
+                                    .setId("dev")
+                                    .setName("dev")
+                                    .setConnectionStringPrefix("dev")
+                                    .setDeviceKind(DeviceKind::Adapter)
+                                    .setDefaultConfig(credentialTypeConfig)
+                                    .addAuthenticationMethod(StandardUserNamePasswordAuthenticationMethod())
+                                    .build();
+    const auto credential = AddDeviceConfig(credentialType, nullptr, true, createDeviceInfo("dev://host?Username=user&Password=pass"))
+                                .getAuthenticationConfig()
+                                .getSuppliedCredential();
+    ASSERT_EQ(credential.get("UserName"), "user");
+    ASSERT_EQ(credential.get("Password"), "pass");
+
     const auto deviceType = createDeviceTypeWithTransportOptions(typeTransportOptions());
     const auto transportConfigFor =
         [&deviceType](const StringPtr& connectionString, const ListPtr<IServerCapability>& capabilities = List<IServerCapability>())
