@@ -14,6 +14,7 @@ BEGIN_NAMESPACE_OPENDAQ
 namespace add_device_config
 {
 static const char* DeviceType = "DeviceType";
+static const char* ConnectionString = "ConnectionString";
 static const char* TypeConfig = "TypeConfig";
 static const char* PrimaryAddressType = "PrimaryAddressType";
 static const char* ScanOnAdd = "ScanOnAdd";
@@ -40,6 +41,7 @@ AddDeviceConfigImpl::AddDeviceConfigImpl(const DeviceTypePtr& deviceType,
     : AddDeviceConfigImpl(deviceType, Partial())
 {
     Super::addProperty(StringPropertyBuilder(add_device_config::DeviceType, deviceType.getId()).setReadOnly(true).build());
+    Super::addProperty(StringPropertyBuilder(add_device_config::ConnectionString, "").setReadOnly(true).build());
     Super::addProperty(ObjectProperty(add_device_config::TypeConfig, deviceType.createDefaultConfig()));
     Super::addProperty(SparseSelectionProperty(
         add_device_config::PrimaryAddressType, add_device_config::addressTypeNames(), static_cast<Int>(AddressType::IPv4)));
@@ -70,6 +72,17 @@ ErrCode AddDeviceConfigImpl::getDeviceType(IDeviceType** type)
 
     *type = deviceType.addRefAndReturn();
     return OPENDAQ_SUCCESS;
+}
+
+ErrCode AddDeviceConfigImpl::getConnectionString(IString** connectionString)
+{
+    OPENDAQ_PARAM_NOT_NULL(connectionString);
+
+    return daqTry([&]
+    {
+        StringPtr value = objPtr.getPropertyValue(add_device_config::ConnectionString);
+        *connectionString = (value.getLength() > 0) ? value.detach() : nullptr;
+    });
 }
 
 ErrCode AddDeviceConfigImpl::getTypeConfig(IPropertyObject** config)
@@ -207,6 +220,11 @@ ErrCode AddDeviceConfigImpl::getRemote(Bool* remote)
     return OPENDAQ_SUCCESS;
 }
 
+ErrCode AddDeviceConfigImpl::setConnectionString(IString* /*connectionString*/)
+{
+    return DAQ_MAKE_ERROR_INFO(OPENDAQ_ERR_NOTIMPLEMENTED);
+}
+
 ErrCode AddDeviceConfigImpl::updateInternal(ISerializedObject* obj, IBaseObject* context)
 {
     const ErrCode errCode = Super::updateInternal(obj, context);
@@ -313,6 +331,17 @@ ErrCode AddDeviceConfigImpl::serializeCustomValues(ISerializer* serializer, bool
         serializerPtr.key(add_device_config::DeviceTypeIdKey);
         serializerPtr.writeString(deviceType.getId());
     });
+}
+
+ErrCode AddDeviceConfigImpl::serializePropertyValue(const StringPtr& name,
+                                                    const ObjectPtr<IBaseObject>& value,
+                                                    ISerializer* serializer,
+                                                    bool forUpdate)
+{
+    if (forUpdate && name == add_device_config::ConnectionString)
+        return OPENDAQ_SUCCESS;
+
+    return Super::serializePropertyValue(name, value, serializer, forUpdate);
 }
 
 bool AddDeviceConfigImpl::takesStreamings(const DeviceTypePtr& deviceType)

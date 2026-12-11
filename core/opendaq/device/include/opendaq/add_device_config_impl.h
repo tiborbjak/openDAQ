@@ -44,6 +44,7 @@ public:
 
     // IAddDeviceConfig
     ErrCode INTERFACE_FUNC getDeviceType(IDeviceType** type) override;
+    ErrCode INTERFACE_FUNC getConnectionString(IString** connectionString) override;
     ErrCode INTERFACE_FUNC getTypeConfig(IPropertyObject** config) override;
     ErrCode INTERFACE_FUNC getPrimaryAddressType(AddressType* type) override;
     ErrCode INTERFACE_FUNC setPrimaryAddressType(AddressType type) override;
@@ -57,6 +58,7 @@ public:
     ErrCode INTERFACE_FUNC bind(IDict* deviceTypes, IDict* streamingTypes, IList* capabilities, IAddDeviceConfig** bound) override;
     ErrCode INTERFACE_FUNC setRemote(Bool remote) override;
     ErrCode INTERFACE_FUNC getRemote(Bool* remote) override;
+    ErrCode INTERFACE_FUNC setConnectionString(IString* connectionString) override;
 
     // IPropertyObject
     ErrCode INTERFACE_FUNC clone(IPropertyObject** cloned) override;
@@ -76,6 +78,10 @@ public:
 
 protected:
     ErrCode serializeCustomValues(ISerializer* serializer, bool forUpdate) override;
+    ErrCode serializePropertyValue(const StringPtr& name,
+                                   const ObjectPtr<IBaseObject>& value,
+                                   ISerializer* serializer,
+                                   bool forUpdate) override;
 
 private:
     static bool takesStreamings(const DeviceTypePtr& deviceType);
