@@ -17,6 +17,7 @@
 #include <opendaq/add_transport_config_ptr.h>
 #include <opendaq/add_transport_config_private.h>
 #include <opendaq/component_type_ptr.h>
+#include <opendaq/utils/connection_string_fields.h>
 #include <coreobjects/property_object_impl.h>
 
 BEGIN_NAMESPACE_OPENDAQ
@@ -142,6 +143,10 @@ PUBLIC_EXPORT ErrCode loadSelection(ISerializedObject* nestingSaved,
 PUBLIC_EXPORT void followCapabilityPort(const PropertyObjectPtr& owner,
                                         const DictPtr<IString, ITransportOption>& capabilityOptions,
                                         const StringPtr& propertyName = TransportConfig);
+PUBLIC_EXPORT void selectFromConnectionString(const PropertyObjectPtr& owner,
+                                              const StringPtr& typeId,
+                                              const utils::ConnectionStringFields& fields,
+                                              const StringPtr& propertyName = TransportConfig);
 }
 
 END_NAMESPACE_OPENDAQ

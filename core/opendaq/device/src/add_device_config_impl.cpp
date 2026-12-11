@@ -4,6 +4,7 @@
 #include <opendaq/add_streaming_options_impl.h>
 #include <opendaq/add_transport_config_impl.h>
 #include <opendaq/add_device_config_legacy.h>
+#include <opendaq/connection_string_config.h>
 #include <coreobjects/property_factory.h>
 #include <coretypes/json_serializer_factory.h>
 #include <coretypes/json_deserializer_factory.h>
@@ -220,9 +221,15 @@ ErrCode AddDeviceConfigImpl::getRemote(Bool* remote)
     return OPENDAQ_SUCCESS;
 }
 
-ErrCode AddDeviceConfigImpl::setConnectionString(IString* /*connectionString*/)
+ErrCode AddDeviceConfigImpl::setConnectionString(IString* connectionString)
 {
-    return DAQ_MAKE_ERROR_INFO(OPENDAQ_ERR_NOTIMPLEMENTED);
+    OPENDAQ_PARAM_NOT_NULL(connectionString);
+
+    return daqTry([&]
+    {
+        const StringPtr prefix = deviceType.getConnectionStringPrefix();
+        applyConnectionString(objPtr, deviceType.getId(), prefix, connectionString);
+    });
 }
 
 ErrCode AddDeviceConfigImpl::updateInternal(ISerializedObject* obj, IBaseObject* context)

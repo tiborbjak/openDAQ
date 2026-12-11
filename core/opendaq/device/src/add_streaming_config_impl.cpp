@@ -1,5 +1,6 @@
 #include <opendaq/add_streaming_config_impl.h>
 #include <opendaq/add_transport_config_impl.h>
+#include <opendaq/connection_string_config.h>
 #include <opendaq/streaming_type_utils.h>
 #include <coreobjects/property_factory.h>
 #include <opendaq/add_component_config_factory.h>
@@ -16,6 +17,29 @@ static const char* TypeConfig = "TypeConfig";
 static const char* AuthenticationConfig = "AuthenticationConfig";
 
 static const char* StreamingTypeKey = "streamingType";
+
+void validateConnectionString(const StringPtr& connectionString)
+{
+    if (!connectionString.assigned())
+        return;
+
+    const std::string value = connectionString.toStdString();
+    if (utils::isPrefix(value))
+        DAQ_THROW_EXCEPTION(InvalidParameterException, R"(A streaming connection string needs an address: "{}")", connectionString);
+
+    utils::ConnectionStringFields fields;
+    try
+    {
+        fields = utils::ConnectionStringFields::parse(value);
+    }
+    catch (const std::invalid_argument& e)
+    {
+        DAQ_THROW_EXCEPTION(InvalidParameterException, "{}", e.what());
+    }
+
+    if (fields.isSmart())
+        DAQ_THROW_EXCEPTION(InvalidParameterException, R"(A Smart connection string can't add a streaming: "{}")", connectionString);
+}
 }
 
 AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType, const ListPtr<IServerCapability>& capabilities)
@@ -109,9 +133,16 @@ ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IList* capabilities,
     });
 }
 
-ErrCode AddStreamingConfigImpl::setConnectionString(IString* /*connectionString*/)
+ErrCode AddStreamingConfigImpl::setConnectionString(IString* connectionString)
 {
-    return DAQ_MAKE_ERROR_INFO(OPENDAQ_ERR_NOTIMPLEMENTED);
+    OPENDAQ_PARAM_NOT_NULL(connectionString);
+
+    return daqTry([&]
+    {
+        add_streaming_config::validateConnectionString(connectionString);
+        const StringPtr prefix = streamingType.getConnectionStringPrefix();
+        applyConnectionString(objPtr, streamingType.getId(), prefix, connectionString);
+    });
 }
 
 void AddStreamingConfigImpl::ClearLegacyCredentials(const PropertyObjectPtr& typeConfig,
