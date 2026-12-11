@@ -257,7 +257,7 @@ TEST_F(AddDeviceConfigTest, SetConnectionString)
     const auto implicit = AddDeviceConfig(createDeviceTypeWithTransportOptions(typeTransportOptions()), nullptr, true);
     implicit.asPtr<IAddDeviceConfigPrivate>().setConnectionString("dev://host:7425");
     ASSERT_EQ(implicit.getTransportConfig().getPort(), 7425);
-    ASSERT_TRUE(implicit.getTransportConfig().asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+    ASSERT_FALSE(implicit.getTransportConfig().asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
 
     transportConfig.setTransportOption("ws-tls");
     configPrivate.setConnectionString("dev://host");
@@ -265,7 +265,7 @@ TEST_F(AddDeviceConfigTest, SetConnectionString)
 
     configPrivate.setConnectionString("dev://[::1]:7425");
     ASSERT_EQ(config.getPrimaryAddressType(), AddressType::IPv4);
-    ASSERT_EQ(transportConfig.getTransportOption().getId(), "plain");
+    ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
     ASSERT_EQ(transportConfig.getPort(), 7425);
 
     configPrivate.setConnectionString("dev://host:7426");
@@ -331,10 +331,24 @@ TEST_F(AddDeviceConfigTest, ConnectionStringSetsDefaults)
     ASSERT_FALSE(transportConfigFor("daq://openDAQ_sim01:9999").asPtr<IAddTransportConfigPrivate>().isPortSet());
     ASSERT_THROW(transportConfigFor("dev+other://127.0.0.1"), NotFoundException);
 
-    const auto capabilities = List<IServerCapability>(createCapability("dev", TransportOptionsById({TestTransportOption("plain", 7500)})));
+    const auto capabilities = List<IServerCapability>(
+        createCapability("dev", TransportOptionsById({TestTransportOption("plain", 7500), TestTransportOption("ws-tls", 8421)})));
     const auto advertisedPort = transportConfigFor("dev://127.0.0.1:7500", capabilities);
+    ASSERT_EQ(advertisedPort.getTransportOption().getId(), "plain");
     ASSERT_EQ(advertisedPort.getPort(), 7500);
     ASSERT_FALSE(advertisedPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
+    ASSERT_FALSE(advertisedPort.asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+
+    const auto otherAdvertisedPort = transportConfigFor("dev://127.0.0.1:8421", capabilities);
+    ASSERT_EQ(otherAdvertisedPort.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(otherAdvertisedPort.getPort(), 8421);
+    ASSERT_TRUE(otherAdvertisedPort.asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+    ASSERT_FALSE(otherAdvertisedPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
+
+    const auto namedAtOtherAdvertisedPort = transportConfigFor("dev+ws-tls://127.0.0.1:7500", capabilities);
+    ASSERT_EQ(namedAtOtherAdvertisedPort.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(namedAtOtherAdvertisedPort.getPort(), 8421);
+    ASSERT_FALSE(namedAtOtherAdvertisedPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
 
     const auto typePortWithCapability = transportConfigFor("dev://127.0.0.1:7420", capabilities);
     ASSERT_EQ(typePortWithCapability.getPort(), 7420);
@@ -795,6 +809,21 @@ TEST_F(AddDeviceConfigTest, BindSaveFormLoadsTransportSelection)
     const auto transportConfig = bindSaved(serializeForUpdate(config), deviceTypes, nullptr).getTransportConfig();
     ASSERT_EQ(transportConfig.getTransportOption().getId(), "ws-tls");
     ASSERT_EQ(transportConfig.getPort(), 9000);
+}
+
+TEST_F(AddDeviceConfigTest, UpdateWithoutTransportConfigResetsTransportSelection)
+{
+    const auto config = AddDeviceConfig(createDeviceTypeWithTransportOptions(typeTransportOptions()), nullptr, true);
+    config.getTransportConfig().setTransportOption("ws-tls");
+    config.getTransportConfig().setPort(9000);
+
+    JsonDeserializer().update(config.asPtr<IUpdatable>(), R"({"__type":"AddDeviceConfig","deviceTypeId":"dev","propValues":{}})");
+
+    const auto transportConfig = config.getTransportConfig();
+    ASSERT_EQ(transportConfig.getTransportOption().getId(), "plain");
+    ASSERT_EQ(transportConfig.getPort(), 7420);
+    ASSERT_FALSE(transportConfig.asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+    ASSERT_FALSE(transportConfig.asPtr<IAddTransportConfigPrivate>().isPortSet());
 }
 
 TEST_F(AddDeviceConfigTest, BindKeepsSetTransportOptionTheCapabilityDoesNotList)

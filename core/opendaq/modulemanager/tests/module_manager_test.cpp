@@ -1356,7 +1356,7 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDevic
     const auto addConfig = create(deviceInfo("tlsdev://"));
     addConfig.getTransportConfig().setTransportOption("ws-tls");
     const auto overridden = storedTransportConfig("tlsdev://x:7500", addConfig);
-    ASSERT_EQ(overridden.getTransportOption().getId(), "plain");
+    ASSERT_EQ(overridden.getTransportOption().getId(), "ws-tls");
     ASSERT_EQ(overridden.getPort(), 7500);
     ASSERT_FALSE(addConfig.getConnectionString().assigned());
 
@@ -1381,6 +1381,15 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDevic
     const auto discoveredWithTemplate = storedTransportConfig("tlsdev://y:7420", addConfig);
     ASSERT_EQ(discoveredWithTemplate.getTransportOption().getId(), "ws-tls");
     ASSERT_EQ(discoveredWithTemplate.getPort(), 8421);
+
+    const auto otherAdvertisedPort = storedTransportConfig("tlsdev://y:8421");
+    ASSERT_EQ(otherAdvertisedPort.getTransportOption().getId(), "ws-tls");
+    ASSERT_TRUE(otherAdvertisedPort.asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+    ASSERT_FALSE(otherAdvertisedPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
+    ASSERT_EQ(module->lastTransportOption.getPort(), 8421);
+
+    const auto namedAtOwnPort = storedTransportConfig("tlsdev+ws-tls://y:8421");
+    ASSERT_FALSE(namedAtOwnPort.asPtr<IAddTransportConfigPrivate>().isPortSet());
 
     const auto withoutOptionsInfo = DeviceInfo("extdev://z:7500");
     withoutOptionsInfo.asPtr<IDeviceInfoInternal>().addServerCapability(

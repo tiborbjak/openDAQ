@@ -64,7 +64,6 @@ public:
      * @param capabilityOptions The transport options of the server capability that matches the type, keyed by ID
      * @throws InvalidParameterException when `saved` is not the saved form of an add transport config.
      * @throws NotFoundException when the type doesn't know the saved option.
-     * @throws InvalidStateException when the saved form has a port but no option.
      *
      * The config lists the type's options that the capability lists, in the type's order and with the capability's ports.
      * It lists all of the type's options when the capability options are null, empty or list none of them.
@@ -73,7 +72,7 @@ public:
      * The saved form holds the ID of the selected option and the port only when they are explicit.
      *
      * The selection is loaded by `LoadSelection`.
-     * The port is not compared with the capability's; `FollowCapabilityPort` does that on the config before it is saved.
+     * The port is not compared with the capability's; `FollowCapabilityPort` does that on the bound config.
      */
     static AddTransportConfigPtr Bind(const SerializedObjectPtr& saved,
                                       const DictPtr<IString, ITransportOption>& typeOptions,
@@ -84,7 +83,6 @@ public:
      * @param config The config, or null when the type has no options
      * @param typeOptions The transport options of the type, keyed by ID
      * @throws NotFoundException when the type doesn't know the saved option.
-     * @throws InvalidStateException when the saved form has a port but no option and the config's option is implicit.
      *
      * The saved option is loaded before the saved port.
      * A saved form without an option or a port keeps that part of the selection.
@@ -95,10 +93,14 @@ public:
                               const AddTransportConfigPtr& config,
                               const DictPtr<IString, ITransportOption>& typeOptions);
     /*!
-     * @brief Makes an explicit port implicit when it equals the capability's port of the selected option.
+     * @brief Resolves an explicit port that the capability advertises for a listed option.
      * @param config The config, or null when the type has no options
      * @param capabilityOptions The transport options of the server capability that matches the type, keyed by ID
      *
+     * The port becomes implicit.
+     * With an implicit option, the option the port is advertised for is selected.
+     * The option stays implicit when that is the first listed option.
+     * A port the capability doesn't advertise is kept.
      * The port is never compared with the type's port.
      */
     static void FollowCapabilityPort(const AddTransportConfigPtr& config, const DictPtr<IString, ITransportOption>& capabilityOptions);

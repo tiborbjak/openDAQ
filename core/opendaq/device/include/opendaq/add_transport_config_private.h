@@ -40,7 +40,6 @@ DECLARE_OPENDAQ_INTERFACE(IAddTransportConfigPrivate, IBaseObject)
      * @param[out] isSet True when the option is explicit
      *
      * The option is explicit when the user wrote it.
-     * An explicit port implies an explicit option.
      */
     virtual ErrCode INTERFACE_FUNC isTransportOptionSet(Bool* isSet) = 0;
 };

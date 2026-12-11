@@ -117,13 +117,9 @@ ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IList* capabilities,
         if (!types.assigned() || !types.hasKey(typeId))
             DAQ_THROW_EXCEPTION(NotFoundException, "Streaming type \"{}\" is not available", typeId);
 
-        const PropertyObjectPtr source = objPtr.asPtr<IPropertyObjectInternal>(true).clone();
-        const auto capabilityOptions = getCapabilityTransportOptions(capabilities, streamingType.getConnectionStringPrefix());
-        nested_transport_config::followCapabilityPort(source, capabilityOptions);
-
         // A JSON round trip applies the values of this config to one created for the given type, as the bind of an add device config does.
         const auto serializer = JsonSerializer();
-        checkErrorInfo(source.asPtr<IUpdatable>()->serializeForUpdate(serializer));
+        checkErrorInfo(objPtr.asPtr<IUpdatable>()->serializeForUpdate(serializer));
 
         auto config = AddStreamingConfig(types.get(typeId), capabilities);
         const auto update = [&config](const SerializedObjectPtr& saved)
@@ -133,6 +129,8 @@ ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IList* capabilities,
 
         JsonDeserializer().callCustomProc(update, serializer.getOutput());
 
+        const auto capabilityOptions = getCapabilityTransportOptions(capabilities, streamingType.getConnectionStringPrefix());
+        nested_transport_config::followCapabilityPort(config, capabilityOptions);
         ClearLegacyCredentials(config.getTypeConfig(), config.getAuthenticationConfig());
         *bound = config.detach();
     });
