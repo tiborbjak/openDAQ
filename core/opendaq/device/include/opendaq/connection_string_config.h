@@ -34,8 +34,8 @@ BEGIN_NAMESPACE_OPENDAQ
  * @throws NotFoundException when the explicit transport option is not one the config lists.
  *
  * An unassigned, empty or prefix-only connection string leaves the config unchanged.
- * A port without an explicit transport option selects the legacy transport option.
- * A port that the capability advertises for the selected transport option is not set.
+ * The transport config is set as `IAddDeviceConfigPrivate::setConnectionString` sets it.
+ * A port that the capability advertises is then resolved as a bind resolves it.
  * `PrimaryAddressType` is left to the caller.
  */
 utils::ConnectionStringFields initConnectionString(const PropertyObjectPtr& config,

@@ -17,7 +17,6 @@ static const char* PropertiesKey = "properties";
 
 static constexpr Int UnsetPort = -1;
 static constexpr Int MaxPort = 65535;
-static constexpr const char* PortNeedsOption = "The port can only be set while the transport option is set";
 }
 
 AddTransportConfigImpl::AddTransportConfigImpl(const DictPtr<IString, ITransportOption>& transportOptions)
@@ -212,7 +211,7 @@ ErrCode AddTransportConfigImpl::Deserialize(ISerializedObject* serialized,
         impl->freezeTransportOptions();
         impl->readUnsetPortAsSelectedOptionPort();
         impl->trackExplicitSelection();
-        impl->transportOptionSet = SerializedObjectPtr::Borrow(serialized).hasKey(add_transport_config::TransportOption) || impl->portSet();
+        impl->transportOptionSet = SerializedObjectPtr::Borrow(serialized).hasKey(add_transport_config::TransportOption);
         *obj = config.detach();
     });
 }
@@ -287,14 +286,25 @@ void AddTransportConfigImpl::FollowCapabilityPort(const AddTransportConfigPtr& c
     if (!config.assigned() || !capabilityOptions.assigned())
         return;
 
-    Bool portSet;
-    checkErrorInfo(config.asPtr<IAddTransportConfigPrivate>()->isPortSet(&portSet));
-    if (!portSet)
+    const auto configPrivate = config.asPtr<IAddTransportConfigPrivate>();
+    if (!configPrivate.isPortSet())
         return;
 
-    const StringPtr id = config.getTransportOption().getId();
-    if (capabilityOptions.hasKey(id) && capabilityOptions.get(id).getPort() == config.getPort())
-        config.setPort(add_transport_config::UnsetPort);
+    const Int port = config.getPort();
+    StringPtr advertisedAtPort;
+    for (const auto& id : config.getAvailableTransportOptions().getKeyList())
+        if (capabilityOptions.hasKey(id) && capabilityOptions.get(id).getPort() == port)
+        {
+            advertisedAtPort = id;
+            break;
+        }
+
+    if (!advertisedAtPort.assigned())
+        return;
+
+    if (!configPrivate.isTransportOptionSet() && advertisedAtPort != config.getTransportOption().getId())
+        config.setTransportOption(advertisedAtPort);
+    config.setPort(add_transport_config::UnsetPort);
 }
 
 DictPtr<IString, ITransportOption> AddTransportConfigImpl::listedOptions(const DictPtr<IString, ITransportOption>& typeOptions,
@@ -338,24 +348,9 @@ void AddTransportConfigImpl::trackExplicitSelection()
     const auto trackOptionWrite = [](const PropertyObjectPtr& sender, const PropertyValueEventArgsPtr& args)
     {
         const auto impl = dynamic_cast<AddTransportConfigImpl*>(sender.getObject());
-        const bool set = (args.getPropertyEventType() == PropertyEventType::Update);
-        if (!set && impl->portSet())
-        {
-            DAQ_THROW_EXCEPTION(InvalidStateException, add_transport_config::PortNeedsOption);
-        }
-        impl->transportOptionSet = set;
-    };
-    const auto checkPortWrite = [](const PropertyObjectPtr& sender, const PropertyValueEventArgsPtr& args)
-    {
-        const auto impl = dynamic_cast<AddTransportConfigImpl*>(sender.getObject());
-        const bool set = (args.getPropertyEventType() == PropertyEventType::Update) && (args.getValue() != add_transport_config::UnsetPort);
-        if (set && !impl->transportOptionSet)
-        {
-            DAQ_THROW_EXCEPTION(InvalidStateException, add_transport_config::PortNeedsOption);
-        }
+        impl->transportOptionSet = (args.getPropertyEventType() == PropertyEventType::Update);
     };
     objPtr.getOnPropertyValueWrite(add_transport_config::TransportOption) += trackOptionWrite;
-    objPtr.getOnPropertyValueWrite(add_transport_config::Port) += checkPortWrite;
 }
 
 OPENDAQ_REGISTER_DESERIALIZE_FACTORY(AddTransportConfigImpl)
@@ -422,25 +417,22 @@ void selectFromConnectionString(const PropertyObjectPtr& owner,
     const auto port = fields.isSmart() ? std::nullopt : fields.port;
     AddTransportConfigPtr config;
     checkErrorInfo(get(owner, &config, propertyName));
-    if (!config.assigned() && !fields.transportOption.empty())
+    if (!config.assigned())
     {
-        DAQ_THROW_EXCEPTION(NotFoundException, R"(The type "{}" has no transport options)", typeId);
+        if (!fields.transportOption.empty())
+        {
+            DAQ_THROW_EXCEPTION(NotFoundException, R"(The type "{}" has no transport options)", typeId);
+        }
+        return;
     }
 
-    StringPtr option;
     if (!fields.transportOption.empty())
-        option = String(fields.transportOption);
-    // TODO: this blocks anything but plain from being the default transport option
-    else if (config.assigned() && port.has_value())
-        option = config.getAvailableTransportOptions().getKeyList().getItemAt(0);
-
-    if (option.assigned())
     {
-        config.setTransportOption(option);
+        config.setTransportOption(String(fields.transportOption));
         config.setPort(-1);
-        if (port.has_value())
-            config.setPort(port.value());
     }
+    if (port.has_value())
+        config.setPort(port.value());
 }
 }
 

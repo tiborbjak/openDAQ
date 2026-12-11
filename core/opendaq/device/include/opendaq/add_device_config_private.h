@@ -93,7 +93,8 @@ DECLARE_OPENDAQ_INTERFACE(IAddDeviceConfigPrivate, IBaseObject)
      * The transport config is set as follows:
      * - An explicit transport option, such as `ws-tls` in `dev+ws-tls://`, is selected.
      *   Its port is set to the connection string's port, or tracks the option default without one.
-     * - A port without an explicit transport option selects the legacy transport option with that port.
+     * - A port without an explicit transport option sets the port and leaves the option as it is.
+     *   Binding to a server capability resolves it.
      * - Without either, the transport config is unchanged.
      */
     virtual ErrCode INTERFACE_FUNC setConnectionString(IString* connectionString) = 0;

@@ -1356,7 +1356,7 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDevic
     const auto addConfig = create(deviceInfo("tlsdev://"));
     addConfig.getTransportConfig().setTransportOption("ws-tls");
     const auto overridden = storedTransportConfig("tlsdev://x:7500", addConfig);
-    ASSERT_EQ(overridden.getTransportOption().getId(), "plain");
+    ASSERT_EQ(overridden.getTransportOption().getId(), "ws-tls");
     ASSERT_EQ(overridden.getPort(), 7500);
     ASSERT_FALSE(addConfig.getConnectionString().assigned());
 
