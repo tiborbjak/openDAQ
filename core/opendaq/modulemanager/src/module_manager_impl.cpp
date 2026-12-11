@@ -925,23 +925,27 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
     }
 
     // Find the discovered device and its capabilities
-    const auto findDiscoveredDeviceInfo = [this](const StringPtr& protocolConnectionString) -> DeviceInfoPtr
+    const auto listsConnectionString = [](const ServerCapabilityPtr& capability, const StringPtr& connectionString)
+    {
+        const auto isConnectionString = [&connectionString](const StringPtr& str)
+        {
+            return str == connectionString;
+        };
+        const ListPtr<IString> connectionStrings = capability.getConnectionStrings();
+        return std::any_of(connectionStrings.begin(), connectionStrings.end(), isConnectionString);
+    };
+    const auto findDiscoveredDeviceInfo = [this, &listsConnectionString](const StringPtr& protocolConnectionString) -> DeviceInfoPtr
     {
         if (!availableDevicesGroup.assigned())
             return nullptr;
         if (availableDevicesGroup.hasKey(protocolConnectionString))
             return availableDevicesGroup.get(protocolConnectionString);
 
-        const auto isConnectionString = [&protocolConnectionString](const StringPtr& str)
-        {
-            return str == protocolConnectionString;
-        };
         for (const auto& [_, info] : availableDevicesGroup)
         {
             for (const auto& capability : info.getServerCapabilities())
             {
-                const ListPtr<IString> connectionStrings = capability.getConnectionStrings();
-                if (std::any_of(connectionStrings.begin(), connectionStrings.end(), isConnectionString))
+                if (listsConnectionString(capability, protocolConnectionString))
                     return info;
             }
         }
@@ -963,8 +967,13 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
     else if (const auto info = findDiscoveredDeviceInfo(connectionStringPtr); info.assigned())
     {
         capabilities = info.getServerCapabilities();
-        // The port of a discovered connection string names the device, not the option after '+', which keeps its advertised port
-        if (!fields.transportOption.empty())
+        // The port of a discovered connection string names the device, not a transport option, so each option keeps its advertised port
+        const auto namesDevice = [&connectionStringPtr, &listsConnectionString](const ServerCapabilityPtr& capability)
+        {
+            const DictPtr<IString, ITransportOption> options = capability.getAvailableTransportOptions();
+            return options.assigned() && options.getCount() > 0 && listsConnectionString(capability, connectionStringPtr);
+        };
+        if (!fields.transportOption.empty() || std::any_of(capabilities.begin(), capabilities.end(), namesDevice))
             fields.port.reset();
     }
 

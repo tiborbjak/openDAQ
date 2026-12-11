@@ -1376,6 +1376,11 @@ TEST_F(ModuleManagerAddConfigTest, CreateDeviceAppliesConnectionStringToAddDevic
     const auto discoveredWithoutOption = storedTransportConfig("tlsdev://y:7420");
     ASSERT_EQ(discoveredWithoutOption.getTransportOption().getId(), "plain");
     ASSERT_FALSE(discoveredWithoutOption.asPtr<IAddTransportConfigPrivate>().isPortSet());
+    ASSERT_FALSE(discoveredWithoutOption.asPtr<IAddTransportConfigPrivate>().isTransportOptionSet());
+
+    const auto discoveredWithTemplate = storedTransportConfig("tlsdev://y:7420", addConfig);
+    ASSERT_EQ(discoveredWithTemplate.getTransportOption().getId(), "ws-tls");
+    ASSERT_EQ(discoveredWithTemplate.getPort(), 8421);
 
     const auto withoutOptionsInfo = DeviceInfo("extdev://z:7500");
     withoutOptionsInfo.asPtr<IDeviceInfoInternal>().addServerCapability(
