@@ -895,7 +895,7 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
             DAQ_THROW_EXCEPTION(InvalidParameterException, "{}", e.what());
         }
     };
-    auto fields = parseConnectionString();
+    const auto fields = parseConnectionString();
     const std::string prefix = fields.prefix;
     const bool useSmartConnection = fields.isSmart();
     const auto toStrippedConnectionString = [](utils::ConnectionStringFields stripped)
@@ -924,12 +924,28 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
             checkErrorInfo(getAvailableDevices(&ListPtr<IDeviceInfo>()));
     }
 
-    // Find the discovered device and its capabilities
+    // Find the discovered device and its capabilities. A capability with transport options is also found at the port of each option.
     const auto listsConnectionString = [](const ServerCapabilityPtr& capability, const StringPtr& connectionString)
     {
-        const auto isConnectionString = [&connectionString](const StringPtr& str)
+        const DictPtr<IString, ITransportOption> options = capability.getAvailableTransportOptions();
+        const auto isConnectionString = [&connectionString, &options](const StringPtr& str)
         {
-            return str == connectionString;
+            if (str == connectionString)
+                return true;
+            if (!options.assigned())
+                return false;
+
+            auto atPort = utils::ConnectionStringFields::tryParse(str.toStdString());
+            if (!atPort.has_value())
+                return false;
+
+            for (const auto& [_, option] : options)
+            {
+                atPort->port = static_cast<uint16_t>(option.getPort());
+                if (atPort->toString() == connectionString.toStdString())
+                    return true;
+            }
+            return false;
         };
         const ListPtr<IString> connectionStrings = capability.getConnectionStrings();
         return std::any_of(connectionStrings.begin(), connectionStrings.end(), isConnectionString);
@@ -965,17 +981,7 @@ DevicePtr ModuleManagerImpl::onCreateDevice(const StringPtr& connectionString,
         }
     }
     else if (const auto info = findDiscoveredDeviceInfo(connectionStringPtr); info.assigned())
-    {
         capabilities = info.getServerCapabilities();
-        // The port of a discovered connection string names the device, not a transport option, so each option keeps its advertised port
-        const auto namesDevice = [&connectionStringPtr, &listsConnectionString](const ServerCapabilityPtr& capability)
-        {
-            const DictPtr<IString, ITransportOption> options = capability.getAvailableTransportOptions();
-            return options.assigned() && options.getCount() > 0 && listsConnectionString(capability, connectionStringPtr);
-        };
-        if (!fields.transportOption.empty() || std::any_of(capabilities.begin(), capabilities.end(), namesDevice))
-            fields.port.reset();
-    }
 
     const DeviceInfoConfigPtr deviceInfo = DeviceInfo(fields.toString());
     for (const auto& capability : capabilities)
