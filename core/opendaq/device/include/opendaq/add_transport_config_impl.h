@@ -63,14 +63,14 @@ public:
      * @param typeOptions The transport options of the type, keyed by ID
      * @param capabilityOptions The transport options of the server capability that matches the type, keyed by ID
      * @throws InvalidParameterException when `saved` is not the saved form of an add transport config.
-     * @throws NotFoundException when the saved option can neither be kept nor resolved.
+     * @throws NotFoundException when the type doesn't know the saved option.
+     * @throws InvalidStateException when the saved form has a port but no option.
      *
      * The config lists the type's options that the capability lists, in the type's order and with the capability's ports.
      * It lists all of the type's options when the capability options are null, empty or list none of them.
      * The result is null only when the type has no options.
      *
-     * The saved form holds the ID and the security mode of the selected option.
-     * It holds the port only when it is explicit.
+     * The saved form holds the ID of the selected option and the port only when they are explicit.
      *
      * The selection is loaded by `LoadSelection`.
      * The port is not compared with the capability's; `FollowCapabilityPort` does that on the config before it is saved.
@@ -83,20 +83,12 @@ public:
      * @param saved The saved form, or null to keep the selection
      * @param config The config, or null when the type has no options
      * @param typeOptions The transport options of the type, keyed by ID
-     * @throws NotFoundException when the saved option can neither be kept nor resolved.
-     *
-     * With an explicit port, the saved option is kept with the port, whatever its security mode.
-     * It is added to the listed options in the type's order when they don't list it.
-     * A type that doesn't know the option throws NotFoundException.
-     * With an implicit port, a listed option is kept and an option that is not listed is resolved.
-     *
-     * Resolving goes by the higher of the saved security mode and the type's mode of the option.
-     * A saved form without a security mode counts as None.
-     * None selects the first listed option, with the port implicit.
-     * Any other mode throws NotFoundException.
-     * Without type options nothing is listed, so a None option gives a null config.
+     * @throws NotFoundException when the type doesn't know the saved option.
+     * @throws InvalidStateException when the saved form has a port but no option and the config's option is implicit.
      *
      * The saved option is loaded before the saved port.
+     * A saved form without an option or a port keeps that part of the selection.
+     * A saved option is selected and added to the listed options in the type's order when they don't list it.
      * `updateInternal` only resets the selection, to an implicit option and port.
      */
     static void LoadSelection(const SerializedObjectPtr& saved,
@@ -121,11 +113,6 @@ protected:
 private:
     static DictPtr<IString, ITransportOption> listedOptions(const DictPtr<IString, ITransportOption>& typeOptions,
                                                             const DictPtr<IString, ITransportOption>& capabilityOptions);
-    static StringPtr resolveSavedSelection(const StringPtr& id,
-                                           SecurityMode savedSecurityMode,
-                                           bool portSet,
-                                           const DictPtr<IString, ITransportOption>& typeOptions,
-                                           const DictPtr<IString, ITransportOption>& transportOptions);
 
     bool portSet();
     void freezeTransportOptions();
