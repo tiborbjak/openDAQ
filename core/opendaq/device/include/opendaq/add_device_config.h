@@ -20,6 +20,7 @@
 #include <opendaq/add_streaming_options.h>
 #include <opendaq/add_transport_config.h>
 #include <opendaq/address_info.h>
+#include <opendaq/device_info.h>
 
 BEGIN_NAMESPACE_OPENDAQ
 
@@ -40,6 +41,8 @@ BEGIN_NAMESPACE_OPENDAQ
  * @brief The configuration used when adding a device of a Device type.
  *
  * The Device type is fixed when the config is created, and its ID is the read-only `DeviceType` property.
+ * The read-only `ConnectionString` property holds the device's address.
+ * It is left out when the config is serialized for an update.
  * The nested config objects are created with the config and never replaced.
  * The `Streaming` child object holds the streaming options.
  * It exists only for Mirrored and Unspecified Device types.
@@ -55,6 +58,12 @@ DECLARE_OPENDAQ_INTERFACE(IAddDeviceConfig, IBaseObject)
      * @param[out] type The Device type
      */
     virtual ErrCode INTERFACE_FUNC getDeviceType(IDeviceType** type) = 0;
+
+    /*!
+     * @brief Gets the connection string of the device the config is created for.
+     * @param[out] connectionString The connection string, or nullptr when the config has none
+     */
+    virtual ErrCode INTERFACE_FUNC getConnectionString(IString** connectionString) = 0;
 
     /*!
      * @brief Gets the configuration of the Device type.
@@ -116,11 +125,11 @@ DECLARE_OPENDAQ_INTERFACE(IAddDeviceConfig, IBaseObject)
  * @{
  */
 
-// [templateType(capabilities, IServerCapability)]
 // [templateType(streamingTypes, IString, IStreamingType)]
 /*!
  * @brief Creates an add device config with the default config of the Device type.
  * @retval OPENDAQ_ERR_INVALIDPARAMETER when the Device type is Mirrored or Unspecified and a listed Streaming type ID is reserved.
+ * @retval OPENDAQ_ERR_INVALIDPARAMETER when the device info's connection string can't be parsed.
  */
 //[factory(Hide)]
 OPENDAQ_DECLARE_CLASS_FACTORY(
@@ -128,7 +137,7 @@ OPENDAQ_DECLARE_CLASS_FACTORY(
     IDeviceType*, deviceType,
     IDict*, streamingTypes,
     Bool, scanOnAdd,
-    IList*, capabilities
+    IDeviceInfo*, deviceInfo
 )
 
 /*!@}*/

@@ -15,6 +15,7 @@
  */
 #pragma once
 #include <opendaq/add_device_config_ptr.h>
+#include <opendaq/device_info_ptr.h>
 #include <opendaq/device_type_ptr.h>
 #include <opendaq/streaming_type_ptr.h>
 #include <opendaq/server_capability_ptr.h>
@@ -50,7 +51,7 @@ PUBLIC_EXPORT PropertyObjectPtr createLegacyAddDeviceConfig(const DictPtr<IStrin
  * @param streamingTypes The loaded Streaming types
  * @param scanOnAdd The scan on add setting used when `General` has none
  * @param loggerComponent The logger component that warnings are written to
- * @param capabilities The server capabilities of the device
+ * @param deviceInfo The device info
  * @returns The Add device config
  * @throws InvalidValueException when the Add device config rejects a value of the `Device` or `Streaming` section.
  * @throws NoInterfaceException when a section is not a property object.
@@ -63,14 +64,14 @@ PUBLIC_EXPORT PropertyObjectPtr createLegacyAddDeviceConfig(const DictPtr<IStrin
  * A missing `General` or `Device.<id>` section is read from the legacy config itself.
  * A missing `Streaming` section lists every loaded Streaming type the Device type can take.
  * A present `Streaming` section lists only those that have an entry in it.
- * With capabilities, only the Streaming types they advertise are listed.
+ * With server capabilities in the device info, only the Streaming types they advertise are listed.
  * A Streaming type with a reserved ID is not listed, and a warning is logged.
  * A missing `General` key takes the default of the legacy `General` section.
  * The `General` keys `Username`, `Password`, `ClientType` and `ExclusiveControlDropOthers` go into the type configs.
  * They replace only values that equal the `General` default.
  * A non-empty `Username` of a type config selects the `UserNamePassword` method of its authentication config, if it has one.
  * The `Username` and `Password` are then supplied as the credential of that method.
- * `PrimaryAddressType` `IPv6` gives IPv6, and any other value gives IPv4.
+ * `PrimaryAddressType` `IPv4` or `IPv6` selects that type, and any other value keeps the Add device config's default.
  * A `PrimaryAddressType` other than `IPv4`, `IPv6` or blank logs a warning.
  *
  * Adapter and Root Device types get no streaming options, and the streaming keys of `General` are ignored.
@@ -85,7 +86,7 @@ PUBLIC_EXPORT AddDeviceConfigPtr fromLegacyAddDeviceConfig(const PropertyObjectP
                                                            const DictPtr<IString, IStreamingType>& streamingTypes,
                                                            Bool scanOnAdd,
                                                            const LoggerComponentPtr& loggerComponent,
-                                                           const ListPtr<IServerCapability>& capabilities = nullptr);
+                                                           const DeviceInfoPtr& deviceInfo = nullptr);
 
 /*!
  * @brief Gets the `ScanOnAdd` value of a legacy config.

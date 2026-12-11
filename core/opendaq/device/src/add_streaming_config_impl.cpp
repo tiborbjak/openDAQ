@@ -1,5 +1,6 @@
 #include <opendaq/add_streaming_config_impl.h>
 #include <opendaq/add_transport_config_impl.h>
+#include <opendaq/connection_string_config.h>
 #include <opendaq/streaming_type_utils.h>
 #include <coreobjects/property_factory.h>
 #include <opendaq/add_component_config_factory.h>
@@ -11,19 +12,49 @@ BEGIN_NAMESPACE_OPENDAQ
 
 namespace add_streaming_config
 {
+static const char* ConnectionString = "ConnectionString";
 static const char* TypeConfig = "TypeConfig";
 static const char* AuthenticationConfig = "AuthenticationConfig";
 
 static const char* StreamingTypeKey = "streamingType";
+
+void validateConnectionString(const StringPtr& connectionString)
+{
+    if (!connectionString.assigned())
+        return;
+
+    const std::string value = connectionString.toStdString();
+    if (utils::isPrefix(value))
+        DAQ_THROW_EXCEPTION(InvalidParameterException, R"(A streaming connection string needs an address: "{}")", connectionString);
+
+    utils::ConnectionStringFields fields;
+    try
+    {
+        fields = utils::ConnectionStringFields::parse(value);
+    }
+    catch (const std::invalid_argument& e)
+    {
+        DAQ_THROW_EXCEPTION(InvalidParameterException, "{}", e.what());
+    }
+
+    if (fields.isSmart())
+        DAQ_THROW_EXCEPTION(InvalidParameterException, R"(A Smart connection string can't add a streaming: "{}")", connectionString);
+}
 }
 
-AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType, const ListPtr<IServerCapability>& capabilities)
+AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType,
+                                               const ListPtr<IServerCapability>& capabilities,
+                                               const StringPtr& connectionString)
     : AddStreamingConfigImpl(streamingType, Partial())
 {
+    Super::addProperty(StringPropertyBuilder(add_streaming_config::ConnectionString, "").setReadOnly(true).build());
     Super::addProperty(ObjectProperty(add_streaming_config::TypeConfig, streamingType.createDefaultConfig()));
     if (const auto authenticationConfig = streamingType.createAuthenticationConfig(); authenticationConfig.assigned())
         Super::addProperty(ObjectProperty(add_streaming_config::AuthenticationConfig, authenticationConfig));
-    nested_transport_config::add(objPtr, streamingType, getCapabilityTransportOptions(capabilities, streamingType.getConnectionStringPrefix()));
+    add_streaming_config::validateConnectionString(connectionString);
+    const StringPtr prefix = streamingType.getConnectionStringPrefix();
+    nested_transport_config::add(objPtr, streamingType, getCapabilityTransportOptions(capabilities, prefix));
+    initConnectionString(objPtr, streamingType.getId(), prefix, connectionString, capabilities);
 }
 
 AddStreamingConfigImpl::AddStreamingConfigImpl(const StreamingTypePtr& streamingType, Partial)
@@ -38,6 +69,17 @@ ErrCode AddStreamingConfigImpl::getStreamingType(IStreamingType** type)
 
     *type = streamingType.addRefAndReturn();
     return OPENDAQ_SUCCESS;
+}
+
+ErrCode AddStreamingConfigImpl::getConnectionString(IString** connectionString)
+{
+    OPENDAQ_PARAM_NOT_NULL(connectionString);
+
+    return daqTry([&]
+    {
+        StringPtr value = objPtr.getPropertyValue(add_streaming_config::ConnectionString);
+        *connectionString = (value.getLength() > 0) ? value.detach() : nullptr;
+    });
 }
 
 ErrCode AddStreamingConfigImpl::getTypeConfig(IPropertyObject** config)
@@ -93,6 +135,18 @@ ErrCode AddStreamingConfigImpl::bind(IDict* streamingTypes, IList* capabilities,
 
         ClearLegacyCredentials(config.getTypeConfig(), config.getAuthenticationConfig());
         *bound = config.detach();
+    });
+}
+
+ErrCode AddStreamingConfigImpl::setConnectionString(IString* connectionString)
+{
+    OPENDAQ_PARAM_NOT_NULL(connectionString);
+
+    return daqTry([&]
+    {
+        add_streaming_config::validateConnectionString(connectionString);
+        const StringPtr prefix = streamingType.getConnectionStringPrefix();
+        applyConnectionString(objPtr, streamingType.getId(), prefix, connectionString);
     });
 }
 
@@ -177,11 +231,25 @@ ErrCode AddStreamingConfigImpl::serializeCustomValues(ISerializer* serializer, b
     });
 }
 
+ErrCode AddStreamingConfigImpl::serializePropertyValue(const StringPtr& name,
+                                                       const ObjectPtr<IBaseObject>& value,
+                                                       ISerializer* serializer,
+                                                       bool forUpdate)
+{
+    if (forUpdate && name == add_streaming_config::ConnectionString)
+        return OPENDAQ_SUCCESS;
+
+    return Super::serializePropertyValue(name, value, serializer, forUpdate);
+}
+
 #if !defined(BUILDING_STATIC_LIBRARY)
 
-extern "C" ErrCode PUBLIC_EXPORT createAddStreamingConfig(IAddStreamingConfig** objTmp, IStreamingType* streamingType, IList* capabilities)
+extern "C" ErrCode PUBLIC_EXPORT createAddStreamingConfig(IAddStreamingConfig** objTmp,
+                                                          IStreamingType* streamingType,
+                                                          IList* capabilities,
+                                                          IString* connectionString)
 {
-    return daq::createObject<IAddStreamingConfig, AddStreamingConfigImpl>(objTmp, streamingType, capabilities);
+    return daq::createObject<IAddStreamingConfig, AddStreamingConfigImpl>(objTmp, streamingType, capabilities, connectionString);
 }
 
 #endif

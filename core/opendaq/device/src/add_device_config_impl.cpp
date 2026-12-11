@@ -4,16 +4,19 @@
 #include <opendaq/add_streaming_options_impl.h>
 #include <opendaq/add_transport_config_impl.h>
 #include <opendaq/add_device_config_legacy.h>
+#include <opendaq/connection_string_config.h>
 #include <coreobjects/property_factory.h>
 #include <coretypes/json_serializer_factory.h>
 #include <coretypes/json_deserializer_factory.h>
 #include <opendaq/authentication_config_ptr.h>
+#include <opendaq/utils/connection_string_fields.h>
 
 BEGIN_NAMESPACE_OPENDAQ
 
 namespace add_device_config
 {
 static const char* DeviceType = "DeviceType";
+static const char* ConnectionString = "ConnectionString";
 static const char* TypeConfig = "TypeConfig";
 static const char* PrimaryAddressType = "PrimaryAddressType";
 static const char* ScanOnAdd = "ScanOnAdd";
@@ -36,10 +39,30 @@ DictPtr<Int, IString> addressTypeNames()
 AddDeviceConfigImpl::AddDeviceConfigImpl(const DeviceTypePtr& deviceType,
                                          const DictPtr<IString, IStreamingType>& streamingTypes,
                                          Bool scanOnAdd,
+                                         const DeviceInfoPtr& deviceInfo)
+    : AddDeviceConfigImpl(
+          deviceType, streamingTypes, scanOnAdd, deviceInfo.assigned() ? deviceInfo.getServerCapabilities() : ListPtr<IServerCapability>())
+{
+    if (!deviceInfo.assigned())
+        return;
+
+    const auto fields = initConnectionString(objPtr,
+                                             deviceType.getId(),
+                                             deviceType.getConnectionStringPrefix(),
+                                             deviceInfo.getConnectionString(),
+                                             deviceInfo.getServerCapabilities());
+    if (const auto addressType = toAddressType(fields.addressKind); addressType.has_value())
+        checkErrorInfo(setPrimaryAddressType(addressType.value()));
+}
+
+AddDeviceConfigImpl::AddDeviceConfigImpl(const DeviceTypePtr& deviceType,
+                                         const DictPtr<IString, IStreamingType>& streamingTypes,
+                                         Bool scanOnAdd,
                                          const ListPtr<IServerCapability>& capabilities)
     : AddDeviceConfigImpl(deviceType, Partial())
 {
     Super::addProperty(StringPropertyBuilder(add_device_config::DeviceType, deviceType.getId()).setReadOnly(true).build());
+    Super::addProperty(StringPropertyBuilder(add_device_config::ConnectionString, "").setReadOnly(true).build());
     Super::addProperty(ObjectProperty(add_device_config::TypeConfig, deviceType.createDefaultConfig()));
     Super::addProperty(SparseSelectionProperty(
         add_device_config::PrimaryAddressType, add_device_config::addressTypeNames(), static_cast<Int>(AddressType::IPv4)));
@@ -70,6 +93,17 @@ ErrCode AddDeviceConfigImpl::getDeviceType(IDeviceType** type)
 
     *type = deviceType.addRefAndReturn();
     return OPENDAQ_SUCCESS;
+}
+
+ErrCode AddDeviceConfigImpl::getConnectionString(IString** connectionString)
+{
+    OPENDAQ_PARAM_NOT_NULL(connectionString);
+
+    return daqTry([&]
+    {
+        StringPtr value = objPtr.getPropertyValue(add_device_config::ConnectionString);
+        *connectionString = (value.getLength() > 0) ? value.detach() : nullptr;
+    });
 }
 
 ErrCode AddDeviceConfigImpl::getTypeConfig(IPropertyObject** config)
@@ -207,6 +241,17 @@ ErrCode AddDeviceConfigImpl::getRemote(Bool* remote)
     return OPENDAQ_SUCCESS;
 }
 
+ErrCode AddDeviceConfigImpl::setConnectionString(IString* connectionString)
+{
+    OPENDAQ_PARAM_NOT_NULL(connectionString);
+
+    return daqTry([&]
+    {
+        const StringPtr prefix = deviceType.getConnectionStringPrefix();
+        applyConnectionString(objPtr, deviceType.getId(), prefix, connectionString);
+    });
+}
+
 ErrCode AddDeviceConfigImpl::updateInternal(ISerializedObject* obj, IBaseObject* context)
 {
     const ErrCode errCode = Super::updateInternal(obj, context);
@@ -315,6 +360,17 @@ ErrCode AddDeviceConfigImpl::serializeCustomValues(ISerializer* serializer, bool
     });
 }
 
+ErrCode AddDeviceConfigImpl::serializePropertyValue(const StringPtr& name,
+                                                    const ObjectPtr<IBaseObject>& value,
+                                                    ISerializer* serializer,
+                                                    bool forUpdate)
+{
+    if (forUpdate && name == add_device_config::ConnectionString)
+        return OPENDAQ_SUCCESS;
+
+    return Super::serializePropertyValue(name, value, serializer, forUpdate);
+}
+
 bool AddDeviceConfigImpl::takesStreamings(const DeviceTypePtr& deviceType)
 {
     switch (deviceType.getDeviceKind())
@@ -336,9 +392,10 @@ extern "C" ErrCode PUBLIC_EXPORT createAddDeviceConfig(IAddDeviceConfig** objTmp
                                                        IDeviceType* deviceType,
                                                        IDict* streamingTypes,
                                                        Bool scanOnAdd,
-                                                       IList* capabilities)
+                                                       IDeviceInfo* deviceInfo)
 {
-    return daq::createObject<IAddDeviceConfig, AddDeviceConfigImpl>(objTmp, deviceType, streamingTypes, scanOnAdd, capabilities);
+    return daq::createObject<IAddDeviceConfig, AddDeviceConfigImpl>(
+        objTmp, deviceType, streamingTypes, scanOnAdd, DeviceInfoPtr::Borrow(deviceInfo));
 }
 
 extern "C" ErrCode PUBLIC_EXPORT createBoundAddDeviceConfig(IAddDeviceConfig** objTmp,

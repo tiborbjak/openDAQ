@@ -374,6 +374,35 @@ void followCapabilityPort(const PropertyObjectPtr& owner,
     checkErrorInfo(get(owner, &config, propertyName));
     AddTransportConfigImpl::FollowCapabilityPort(config, capabilityOptions);
 }
+
+void selectFromConnectionString(const PropertyObjectPtr& owner,
+                                const StringPtr& typeId,
+                                const utils::ConnectionStringFields& fields,
+                                const StringPtr& propertyName)
+{
+    const auto port = fields.isSmart() ? std::nullopt : fields.port;
+    AddTransportConfigPtr config;
+    checkErrorInfo(get(owner, &config, propertyName));
+    if (!config.assigned() && !fields.transportOption.empty())
+    {
+        DAQ_THROW_EXCEPTION(NotFoundException, R"(The type "{}" has no transport options)", typeId);
+    }
+
+    StringPtr option;
+    if (!fields.transportOption.empty())
+        option = String(fields.transportOption);
+    // TODO: this blocks anything but plain from being the default transport option
+    else if (config.assigned() && port.has_value())
+        option = config.getAvailableTransportOptions().getKeyList().getItemAt(0);
+
+    if (option.assigned())
+    {
+        config.setTransportOption(option);
+        config.setPort(-1);
+        if (port.has_value())
+            config.setPort(port.value());
+    }
+}
 }
 
 END_NAMESPACE_OPENDAQ
