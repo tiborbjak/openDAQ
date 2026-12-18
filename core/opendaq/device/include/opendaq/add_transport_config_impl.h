@@ -19,6 +19,8 @@
 #include <opendaq/component_type_ptr.h>
 #include <opendaq/server_capability_ptr.h>
 #include <coreobjects/property_object_impl.h>
+#include <optional>
+#include <utility>
 
 BEGIN_NAMESPACE_OPENDAQ
 
@@ -53,8 +55,10 @@ public:
 
     ErrCode INTERFACE_FUNC resolve(IServerCapability* capability, Int addressPort, ITransportOption** resolved) override;
     ErrCode INTERFACE_FUNC getPortExplicit(Bool* portExplicit) override;
+    ErrCode INTERFACE_FUNC clearResolvedOption() override;
 
     ErrCode INTERFACE_FUNC clone(IPropertyObject** cloned) override;
+    ErrCode INTERFACE_FUNC updateInternal(ISerializedObject* obj, IBaseObject* context) override;
 
     // IInspectable
     ErrCode INTERFACE_FUNC getInterfaceIds(SizeT* idCount, IntfID** ids) override
@@ -82,6 +86,7 @@ public:
                                         Int addressPort = -1);
 
 protected:
+    ErrCode serializeCustomValues(ISerializer* serializer, bool forUpdate) override;
     ErrCode serializePropertyValue(const StringPtr& name,
                                    const ObjectPtr<IBaseObject>& value,
                                    ISerializer* serializer,
@@ -89,6 +94,8 @@ protected:
 
 private:
     void addEventHandlers();
+
+    std::optional<std::pair<StringPtr, Int>> resolvedOption;
 };
 
 #ifdef _MSC_VER

@@ -1,6 +1,7 @@
 #include <opendaq/add_transport_config_impl.h>
 #include <opendaq/add_transport_config_private_ptr.h>
 #include <opendaq/container_utils.h>
+#include <opendaq/device_info_factory.h>
 #include <opendaq/transport_option_factory.h>
 #include <opendaq/transport_option_impl.h>
 #include <coreobjects/eval_value_factory.h>
@@ -13,6 +14,9 @@ namespace add_transport_config
 static const char* TransportOption = "TransportOption";
 static const char* Port = "Port";
 static const char* PropValuesKey = "propValues";
+static const char* ResolvedKey = "resolved";
+static const char* ResolvedIdKey = "id";
+static const char* ResolvedPortKey = "port";
 
 static constexpr const char* UnsetTransportOption = "";
 static constexpr Int UnsetPort = -1;
@@ -82,6 +86,15 @@ static TransportOptionPtr resolveOption(const DictPtr<IString, ITransportOption>
         option = firstValue(options);
 
     return (explicitPort == UnsetPort) ? option : TransportOptionBuilderCopy(option).setPort(explicitPort).build();
+}
+
+static std::optional<std::pair<StringPtr, Int>> readResolvedOption(const SerializedObjectPtr& serialized)
+{
+    if (!serialized.hasKey(ResolvedKey))
+        return std::nullopt;
+
+    const auto resolved = serialized.readSerializedObject(ResolvedKey);
+    return std::make_pair(resolved.readString(ResolvedIdKey), resolved.readInt(ResolvedPortKey));
 }
 }
 
@@ -183,10 +196,26 @@ ErrCode AddTransportConfigImpl::resolve(IServerCapability* capability, Int addre
         const StringPtr explicitOption = option.assigned() ? option.asPtr<IString, StringPtr>() : nullptr;
         const Int explicitPort = port.assigned() ? static_cast<Int>(port) : add_transport_config::UnsetPort;
 
-        auto connected = add_transport_config::resolveOption(
-            nested_transport_options::get(objPtr), capability, addressPort, explicitOption, explicitPort);
+        const auto options = nested_transport_options::get(objPtr);
+        ServerCapabilityPtr server = capability;
+        // Without a capability, the option and the port chosen with the last one stand in for it, when the address port is that port
+        if (!server.assigned() && resolvedOption.has_value() && addressPort != add_transport_config::UnsetPort &&
+            addressPort == resolvedOption->second && options.hasKey(resolvedOption->first) &&
+            (!explicitOption.assigned() || explicitOption == resolvedOption->first))
+        {
+            const auto& [id, resolvedPort] = resolvedOption.value();
+            const auto advertised = TransportOptionBuilderCopy(options.get(id)).setPort(resolvedPort).build();
+            server = ServerCapability("", "", ProtocolType::Unknown)
+                         .setAvailableTransportOptions(Dict<IString, ITransportOption>({{id, advertised}}));
+        }
 
-        const auto server = ServerCapabilityPtr::Borrow(capability);
+        auto connected = add_transport_config::resolveOption(options, server, addressPort, explicitOption, explicitPort);
+        if (add_transport_config::advertisedOptions(options, server, addressPort).getCount() > 0 &&
+            connected.getPort() != add_transport_config::NoPort)
+            resolvedOption = std::make_pair(connected.getId(), connected.getPort());
+        else
+            resolvedOption = std::nullopt;
+
         // An address port of an option other than the capability's first is a choice, so that option is kept
         if (!explicitOption.assigned() && addressPort != add_transport_config::UnsetPort && server.assigned() &&
             addressPort != static_cast<Int>(server.getPort()))
@@ -215,6 +244,15 @@ ErrCode AddTransportConfigImpl::getPortExplicit(Bool* portExplicit)
     });
 }
 
+ErrCode AddTransportConfigImpl::clearResolvedOption()
+{
+    return daqTry([&]
+    {
+        auto lock = getRecursiveConfigLock2();
+        resolvedOption.reset();
+    });
+}
+
 ErrCode AddTransportConfigImpl::clone(IPropertyObject** cloned)
 {
     OPENDAQ_PARAM_NOT_NULL(cloned);
@@ -223,9 +261,50 @@ ErrCode AddTransportConfigImpl::clone(IPropertyObject** cloned)
     {
         auto lock = getRecursiveConfigLock2();
         auto obj = createWithImplementation<IPropertyObject, AddTransportConfigImpl>(Partial());
-        dynamic_cast<AddTransportConfigImpl*>(obj.getObject())->configureClonedMembers(getCloneParameters());
+        const auto clonedImpl = dynamic_cast<AddTransportConfigImpl*>(obj.getObject());
+        clonedImpl->configureClonedMembers(getCloneParameters());
+        clonedImpl->resolvedOption = resolvedOption;
         obj.getPropertyValue(nested_transport_options::AvailableTransportOptions).freeze();
         *cloned = obj.detach();
+    });
+}
+
+ErrCode AddTransportConfigImpl::updateInternal(ISerializedObject* obj, IBaseObject* context)
+{
+    OPENDAQ_PARAM_NOT_NULL(obj);
+
+    return daqTry([&]
+    {
+        // Read first, so that a malformed key changes nothing
+        const auto loaded = add_transport_config::readResolvedOption(SerializedObjectPtr::Borrow(obj));
+        const ErrCode errCode = Super::updateInternal(obj, context);
+        if (OPENDAQ_FAILED(errCode) || errCode == OPENDAQ_IGNORED)
+            return errCode;
+
+        auto lock = getRecursiveConfigLock2();
+        resolvedOption = loaded;
+        return errCode;
+    });
+}
+
+ErrCode AddTransportConfigImpl::serializeCustomValues(ISerializer* serializer, bool forUpdate)
+{
+    OPENDAQ_RETURN_IF_FAILED(Super::serializeCustomValues(serializer, forUpdate));
+
+    return daqTry([&]
+    {
+        auto lock = getRecursiveConfigLock2();
+        if (!resolvedOption.has_value())
+            return;
+
+        const auto serializerPtr = SerializerPtr::Borrow(serializer);
+        serializerPtr.key(add_transport_config::ResolvedKey);
+        serializerPtr.startObject();
+        serializerPtr.key(add_transport_config::ResolvedIdKey);
+        serializerPtr.writeString(resolvedOption->first);
+        serializerPtr.key(add_transport_config::ResolvedPortKey);
+        serializerPtr.writeInt(resolvedOption->second);
+        serializerPtr.endObject();
     });
 }
 
@@ -271,7 +350,9 @@ ErrCode AddTransportConfigImpl::Deserialize(ISerializedObject* serialized,
         };
 
         auto config = Super::DeserializePropertyObject(serialized, context, factoryCallback, createConfig);
-        dynamic_cast<AddTransportConfigImpl*>(config.getObject())->addEventHandlers();
+        const auto impl = dynamic_cast<AddTransportConfigImpl*>(config.getObject());
+        impl->addEventHandlers();
+        impl->resolvedOption = add_transport_config::readResolvedOption(SerializedObjectPtr::Borrow(serialized));
         *obj = config.detach();
     });
 }

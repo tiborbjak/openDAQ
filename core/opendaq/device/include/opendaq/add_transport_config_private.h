@@ -53,6 +53,11 @@ DECLARE_OPENDAQ_INTERFACE(IAddTransportConfigPrivate, IBaseObject)
      * @param[out] portExplicit True when the port was written and not made implicit again
      */
     virtual ErrCode INTERFACE_FUNC getPortExplicit(Bool* portExplicit) = 0;
+
+    /*!
+     * @brief Forgets the transport option and the port that the last resolution with a server capability chose.
+     */
+    virtual ErrCode INTERFACE_FUNC clearResolvedOption() = 0;
 };
 
 /*!@}*/

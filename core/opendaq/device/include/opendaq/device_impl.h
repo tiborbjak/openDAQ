@@ -57,6 +57,7 @@
 #include <opendaq/component_type_private.h>
 #include <opendaq/mirrored_device_ptr.h>
 #include <opendaq/add_component_config_factory.h>
+#include <opendaq/add_transport_config_private_ptr.h>
 #include <coreobjects/property_factory.h>
 #include <coretypes/function_ptr.h>
 
@@ -1795,7 +1796,10 @@ AddDeviceConfigPtr GenericDevice<TInterface, Interfaces...>::onGetAddDeviceConfi
     if (!addDeviceConfig.assigned())
         return nullptr;
 
-    return addDeviceConfig.template asPtr<IPropertyObjectInternal>().clone().template asPtr<IAddDeviceConfig>();
+    const AddDeviceConfigPtr cloned = addDeviceConfig.template asPtr<IPropertyObjectInternal>().clone().template asPtr<IAddDeviceConfig>();
+    if (const auto transportConfig = cloned.getTransportConfig(); transportConfig.assigned())
+        transportConfig.template asPtr<IAddTransportConfigPrivate>().clearResolvedOption();
+    return cloned;
 }
 
 template <typename TInterface, typename... Interfaces>

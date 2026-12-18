@@ -469,7 +469,9 @@ StringPtr toLegacyConnectionString(const AddDeviceConfigPtr& config, const Strin
         return connectionString;
 
     const Int defaultPort = firstValue(config.getDeviceType().getAvailableTransportOptions()).getPort();
-    const Int port = transportConfig.asPtr<IAddTransportConfigPrivate>().resolve(nullptr, getAddressPort(connectionString)).getPort();
+    const Int addressPort = getAddressPort(connectionString);
+    const bool portExplicit = transportConfig.asPtr<IAddTransportConfigPrivate>().getPortExplicit();
+    const Int port = (portExplicit || addressPort < 0) ? transportConfig.getPort() : addressPort;
     if (port >= 0 && (fields->port.has_value() || port != defaultPort))
         fields->port = static_cast<uint16_t>(port);
 

@@ -554,6 +554,7 @@ TEST_F(AddTransportConfigTest, Resolve)
         const auto resolved = resolving.asPtr<IAddTransportConfigPrivate>().resolve(c.capability, c.addressPort);
         EXPECT_EQ(resolved.getId(), c.expectedOption);
         EXPECT_EQ(resolved.getPort(), c.expectedPort);
+        resolving.asPtr<IAddTransportConfigPrivate>().clearResolvedOption();
         EXPECT_EQ(serialize(resolving), before);
     }
 }
@@ -567,6 +568,66 @@ TEST_F(AddTransportConfigTest, ResolveSelectsOtherOptionAdvertisedAtAddressPort)
     expectSelection(config, "plain", 7420);
     expectTransportOptionSet(config, true);
     expectPortSet(config, false);
+}
+
+TEST_F(AddTransportConfigTest, ResolveWithoutCapabilityKeepsOptionOfLastResolveAtItsPort)
+{
+    const auto resolving = config.asPtr<IAddTransportConfigPrivate>();
+    const auto record = [&] { resolving.resolve(createCapability(createOptions({{"ws-tls", 8421}})), -1); };
+    const auto expectResolved = [&](Int addressPort, const std::string& id, Int port)
+    {
+        const auto resolved = resolving.resolve(nullptr, addressPort);
+        ASSERT_EQ(resolved.getId(), id);
+        ASSERT_EQ(resolved.getPort(), port);
+    };
+
+    record();
+    expectResolved(8421, "ws-tls", 8421);
+    expectResolved(8421, "ws-tls", 8421);
+
+    for (const auto& capability : {createCapability(8500), createCapability(createOptions({{"plain", -1}}))})
+    {
+        record();
+        resolving.resolve(capability, -1);
+        expectResolved(8421, "plain", 8421);
+    }
+
+    record();
+    expectResolved(-1, "plain", 7420);
+    expectResolved(8421, "plain", 8421);
+
+    record();
+    expectResolved(9000, "plain", 9000);
+    expectResolved(8421, "plain", 8421);
+
+    record();
+    config.setTransportOption("plain");
+    expectResolved(8421, "plain", 8421);
+    config.setTransportOption(nullptr);
+    expectResolved(8421, "plain", 8421);
+    expectTransportOptionSet(config, false);
+}
+
+TEST_F(AddTransportConfigTest, ResolvedOptionIsCopiedAndCleared)
+{
+    const auto typeOptions = config.getAvailableTransportOptions();
+    const auto resolvesTls = [](const AddTransportConfigPtr& copy)
+    {
+        const auto resolved = copy.asPtr<IAddTransportConfigPrivate>().resolve(nullptr, 8421);
+        return resolved.getId() == "ws-tls";
+    };
+    config.asPtr<IAddTransportConfigPrivate>().resolve(createCapability(createOptions({{"ws-tls", 8421}})), -1);
+
+    const AddTransportConfigPtr cloned = config.asPtr<IPropertyObjectInternal>().clone().asPtr<IAddTransportConfig>();
+    const AddTransportConfigPtr deserialized = JsonDeserializer().deserialize(serialize(config)).asPtr<IAddTransportConfig>();
+    for (const auto& copy : {cloned, deserialized, load(save(config), typeOptions)})
+        ASSERT_TRUE(resolvesTls(copy));
+
+    cloned.asPtr<IAddTransportConfigPrivate>().clearResolvedOption();
+    ASSERT_FALSE(resolvesTls(cloned));
+
+    JsonDeserializer().update(config.asPtr<IUpdatable>(), save(createConfig(typeOptions)));
+    ASSERT_FALSE(resolvesTls(config));
 }
 
 TEST_F(AddTransportConfigTest, ResolveRejectsPortForFirstOptionWithoutPort)

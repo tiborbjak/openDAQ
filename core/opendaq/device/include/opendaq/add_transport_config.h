@@ -78,7 +78,7 @@ BEGIN_NAMESPACE_OPENDAQ
  * A resolved port never becomes explicit.
  * An add never changes the given config.
  *
- * The saved form of a config holds only the explicit option and the explicit port.
+ * The saved form of a config holds the explicit option and the explicit port.
  * Loading a saved option that the config doesn't list fails with `OPENDAQ_ERR_NOTFOUND` and leaves the config unchanged.
  */
 DECLARE_OPENDAQ_INTERFACE(IAddTransportConfig, IPropertyObject)
