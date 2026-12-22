@@ -93,7 +93,7 @@ w_front:    \* connection_impl.cpp:296-300
 w_drain:    \* connection_impl.cpp:304
         pkts := pkts \o inbox;
         inbox := <<>>;
-w_check:    \* connection_impl.cpp:374-385
+w_check:    \* connection_impl.cpp:374-378, 391-392
         if (pkts = <<>>)
         {
             queueEmptyFlag := TRUE;
@@ -118,10 +118,10 @@ w_exit:     \* connection_impl.cpp:359
         if (result # "packet")
             goto w_unlock;
     };
-w_recheck:  \* proposed fix after connection_impl.cpp:374-378: re-read the inbox
+w_recheck:  \* connection_impl.cpp:381
     if (inbox = <<>>)
         goto w_exit;
-w_reclaim:  \* proposed fix: queueEmptyFlag.exchange(false); TRUE reclaims the notification
+w_reclaim:  \* connection_impl.cpp:381; TRUE reclaims the notification and drains again at connection_impl.cpp:388
     if (queueEmptyFlag)
     {
         queueEmptyFlag := FALSE;
@@ -138,18 +138,18 @@ fair process (FrontSetter \in (IF FrontDescriptor THEN {"front"} ELSE {}))
 {
 f_wait:     \* input_port_impl.h:496-499, 678
     await latched;
-f_enter:    \* connection_impl.cpp:903
+f_enter:    \* connection_impl.cpp:910
     activeOps := activeOps + 1;
-f_closed:   \* connection_impl.cpp:904-905
+f_closed:   \* connection_impl.cpp:911-912
     if (closedFlag)
     {
         activeOps := activeOps - 1;
         goto Done;
     };
-f_set:      \* connection_impl.cpp:909
+f_set:      \* connection_impl.cpp:916
     pendingFront := FrontPkt;
     sent := sent \cup {FrontPkt};
-f_exit:     \* connection_impl.cpp:911
+f_exit:     \* connection_impl.cpp:918
     activeOps := activeOps - 1;
 }
 
@@ -157,11 +157,11 @@ fair process (Closer \in (IF Close THEN {"closer"} ELSE {}))
 {
 cl_wait:    \* signal_impl.h:1114-1126, 1295
     await published;
-cl_set:     \* connection_impl.cpp:654
+cl_set:     \* connection_impl.cpp:661
     closedFlag := TRUE;
-cl_idle:    \* connection_impl.cpp:655
+cl_idle:    \* connection_impl.cpp:662
     await activeOps = 0;
-cl_drop:    \* connection_impl.cpp:657-662
+cl_drop:    \* connection_impl.cpp:664-669
     dropped := dropped \cup Range(inbox) \cup Range(pkts)
                        \cup (IF pendingFront # NoPacket THEN {pendingFront} ELSE {});
     inbox := <<>>;

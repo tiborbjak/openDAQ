@@ -57,29 +57,31 @@ STEPS = [
     Step("w_closed", "connection_impl.cpp", "367-370", ["*packet = nullptr", "OPENDAQ_NO_MORE_ITEMS"]),
     Step("w_front", "connection_impl.cpp", "296-300", ["pendingFrontDescriptor.exchange(nullptr", "packets.emplace_front("]),
     Step("w_drain", "connection_impl.cpp", "304", ["inboxTop.exchange(nullptr"]),
-    Step("w_check", "connection_impl.cpp", "374-385",
-         ["if (packets.empty())", "queueEmptyFlag.store(true", "packets.pop_front()"]),
+    Step("w_check", "connection_impl.cpp", "374-378", ["if (packets.empty())", "queueEmptyFlag.store(true"]),
+    Step("w_check", "connection_impl.cpp", "391-392", ["packets.front().detach()", "packets.pop_front()"]),
     Step("w_check", "scaling_fb_impl.cpp", "197-214", ["while (packet.assigned())", "packet = connection.dequeue()"]),
     Step("w_exit", "connection_impl.cpp", "359", [r"re:^\s*\}\);\s*$"], prev="return body()", within=1),
-    Step("w_recheck", "connection_impl.cpp", "374-378", ["if (packets.empty())", "queueEmptyFlag.store(true"]),
+    Step("w_recheck", "connection_impl.cpp", "381", ["inboxTop.load("]),
+    Step("w_reclaim", "connection_impl.cpp", "381", ["queueEmptyFlag.exchange(false"]),
+    Step("w_reclaim", "connection_impl.cpp", "388", ["drainInbox()"]),
     Step("w_unlock", "scaling_fb_impl.cpp", "218", [CLOSE_BRACE], prev="outputDomainSignal.sendPackets(", within=1),
     Step("f_wait", "input_port_impl.h", "496-499", ["enqueueLastDescriptor()"]),
     Step("f_wait", "input_port_impl.h", "678", ["connectionRef = connection;"]),
-    Step("f_enter", "connection_impl.cpp", "903", [TRACKER],
+    Step("f_enter", "connection_impl.cpp", "910", [TRACKER],
          prev="if (valueDescriptor.assigned() || domainDescriptor.assigned())", within=2),
-    Step("f_closed", "connection_impl.cpp", "904-905", ["closedFlag.load(", "return OPENDAQ_IGNORED"]),
-    Step("f_set", "connection_impl.cpp", "909", ["pendingFrontDescriptor.exchange(dataDescriptorEventPacket.detach()"]),
-    Step("f_exit", "connection_impl.cpp", "911", [CLOSE_BRACE], prev="old->releaseRef()", within=1),
+    Step("f_closed", "connection_impl.cpp", "911-912", ["closedFlag.load(", "return OPENDAQ_IGNORED"]),
+    Step("f_set", "connection_impl.cpp", "916", ["pendingFrontDescriptor.exchange(dataDescriptorEventPacket.detach()"]),
+    Step("f_exit", "connection_impl.cpp", "918", [CLOSE_BRACE], prev="old->releaseRef()", within=1),
     Step("cl_wait", "signal_impl.h", "1114-1126", ["publishConnectionsSnapshot()", "internal->closeQueue()"]),
     Step("cl_wait", "signal_impl.h", "1295", ["internal->closeQueue()"]),
-    Step("cl_set", "connection_impl.cpp", "654", ["closedFlag.store(true"]),
-    Step("cl_idle", "connection_impl.cpp", "655", ["activeOps.waitUntilIdle()"]),
-    Step("cl_drop", "connection_impl.cpp", "657-662",
+    Step("cl_set", "connection_impl.cpp", "661", ["closedFlag.store(true"]),
+    Step("cl_idle", "connection_impl.cpp", "662", ["activeOps.waitUntilIdle()"]),
+    Step("cl_drop", "connection_impl.cpp", "664-669",
          ["pendingFrontDescriptor.exchange(nullptr", "destroyChain(inboxTop.exchange(nullptr", "packets.clear()"]),
 ]
 
-# Labels that model code that doesn't exist yet (the proposed fix behind FixFlag).
-NO_REF_LABELS = {"w_reclaim"}
+# Labels that model no code.
+NO_REF_LABELS = set()
 
 # Anchors for doc refs that no step cites.
 DOC_ANCHORS = {
@@ -89,7 +91,7 @@ DOC_ANCHORS = {
     ("connection_impl.cpp", "332-337"): ["catch (...)", "pendingDrainChain = chain", "throw;"],
     ("connection_impl.cpp", "336"): ["pendingDrainChain = chain"],
     ("connection_impl.cpp", "378"): ["queueEmptyFlag.store(true"],
-    ("connection_impl.cpp", "903-911"): [TRACKER, "pendingFrontDescriptor.exchange(dataDescriptorEventPacket"],
+    ("connection_impl.cpp", "910-918"): [TRACKER, "pendingFrontDescriptor.exchange(dataDescriptorEventPacket"],
     ("connection_impl.h", "37-39"): ["one producer role"],
     ("input_port_impl.h", "433-438"): ["case PacketReadyNotification::SchedulerQueueWasEmpty:", "if (!queueWasEmpty)"],
     ("input_port_impl.h", "435-436"): ["if (!queueWasEmpty)", "break;"],

@@ -9,12 +9,12 @@ Modelled, one step per atomic operation:
 
 - The producer: the creation seed (descriptor event), then `N` data packets. Each enqueue is the tracker enter, the `closedFlag` check, the CAS push onto the inbox, `queueEmptyFlag.exchange(false)`, the tracker exit and the notification.
 - `SchedulerQueueWasEmpty` notification: data packets schedule a task only when the exchange read `true`. The seed always schedules one.
-- Workers: a set of scheduler threads. Each takes a pending task, takes the function block's acquisition lock and calls `dequeue` until it returns null. `dequeue` is the tracker enter, the closed check, the front-descriptor exchange, the inbox drain, then the empty check with `queueEmptyFlag.store(true)`.
+- Workers: a set of scheduler threads. Each takes a pending task, takes the function block's acquisition lock and calls `dequeue` until it returns null. `dequeue` is the tracker enter, the closed check, the front-descriptor exchange, the inbox drain, then the empty check with `queueEmptyFlag.store(true)` and, with `FixFlag`, the inbox re-check.
 - Optional:
   - an early exit from the consumer loop (`EarlyExit`);
   - `enqueueLastDescriptor` from `setListener` (`FrontDescriptor`);
-  - `closeQueue` from a disconnect (`Close`).
-  - the proposed lost-wakeup fix (`FixFlag`, see *The fix*).
+  - `closeQueue` from a disconnect (`Close`);
+  - the lost-wakeup fix (`FixFlag`, see *The fix*). `FixFlag = TRUE` models the current code, `FixFlag = FALSE` the code before the fix.
 
 Left out:
 
@@ -24,9 +24,9 @@ Left out:
 - `setDescriptor` racing `sendPacket` on `nodeCache`. That's a memory-safety issue, not an interleaving one.
 - More than one producer, and more than one `enqueueLastDescriptor` call.
 - Data packets dropped on an inactive port (connection_impl.cpp:152-157).
-- Memory ordering. TLC assumes sequential consistency, and the code doesn't use seq_cst everywhere: the flag store at :378 is a release store, the tracker exit is a release `fetch_sub`, and the load at :119 is relaxed.
-  SC is still faithful for the current code. The flag's only reader is the exchange at :125, and the inbox's only reader is the exchange at :304. A read-modify-write always reads the latest value.
-  The fix below changes that; see *The fix*.
+- Memory ordering. TLC assumes sequential consistency, and the code doesn't use seq_cst everywhere: the tracker exit is a release `fetch_sub`, and the load at :119 is relaxed.
+  Before the fix, SC was faithful: the flag's only reader was the exchange at :125, the inbox's only reader the exchange at :304, and a read-modify-write always reads the latest value.
+  The fix adds a seq_cst load (not a read-modify-write) of the inbox (:381). It is faithful because the accesses it races with are seq_cst; see *The fix*.
 
 ## Running
 
@@ -74,6 +74,7 @@ If the code changed in substance, update the model too.
 ## Configurations
 
 All use `N = 2` and `Workers = {w1, w2}`.
+The `Fixed*` cfgs check the current code, the others the code before the fix.
 
 | Cfg | EarlyExit | FrontDescriptor | Close | FixFlag | Properties | Expected |
 |---|---|---|---|---|---|---|
@@ -142,7 +143,7 @@ TLC's liveness counterexamples are not guaranteed to be the shortest, and their 
 
 ## The lost wakeup
 
-`ConnectionQueue.cfg` with `N = 2` and one worker, 41 states.
+The code before the fix, `ConnectionQueue.cfg` with `N = 2` and one worker, 41 states.
 
 Setup (states 1-32):
 - The seed is pushed. Its exchange reads `true`, and it schedules a task.
@@ -164,20 +165,20 @@ The steps after the window can come in a different order between TLC runs. Liven
 
 End state: `inbox = <<2>>`, `queueEmptyFlag = TRUE`, `tasks = 0`, the lock free.
 Packet 2 stays in the inbox until the next enqueue: that exchange reads `true` and schedules a task.
-The flag store at :378 runs after the drain at :304 as a separate step, so a push in between is lost.
+The flag store at :378 runs after the drain at :304 as a separate step, so without the fix a push in between is lost.
 
 ## The fix
 
-`FixFlag` models a proposed change to the empty branch of `dequeue` (connection_impl.cpp:374-378):
-- After `queueEmptyFlag.store(true)`, re-read the inbox.
-- If it's non-empty and `queueEmptyFlag.exchange(false)` reads `true`, the consumer has reclaimed the notification and drains again.
-- If the exchange reads `false`, a producer took the flag after the store and will notify, so `dequeue` returns null.
+The empty branch of `dequeue` re-checks the inbox after the flag store. `FixFlag` models it (`w_recheck`, `w_reclaim`):
+- After `queueEmptyFlag.store(true)`, it loads `inboxTop` (connection_impl.cpp:381).
+- If the inbox is non-empty and `queueEmptyFlag.exchange(false)` reads `true`, the consumer has reclaimed the notification. It drains again (:388) and returns the front packet.
+- Otherwise it returns null. If the exchange read `false`, a producer took the flag after the store and notifies.
 
 With the fix, TLC finds no lost wakeup at these bounds.
 It doesn't cover the early-exit stall or the front descriptor.
 The exchange only saves a redundant task: draining again without it is also correct.
 
-Memory ordering: the flag store and the inbox re-read form the store-buffering pattern with the producer's CAS (:123) and exchange (:125). All four accesses need seq_cst, or seq_cst fences; release on the CAS isn't enough. TLC assumes sequential consistency and can't check that.
+Memory ordering: the flag store (:378) and the inbox load (:381) form the store-buffering pattern with the producer's CAS (:123) and exchange (:125). All four are seq_cst; release on the CAS isn't enough. TLC assumes sequential consistency and can't check that.
 
 ## The early-exit stall
 
@@ -187,6 +188,6 @@ This one is new with #1259: a gap-check throw inside `drainInbox` (connection_im
 
 ## The front descriptor
 
-`enqueueLastDescriptor` sets `pendingFrontDescriptor` but never notifies or touches the flag (connection_impl.cpp:903-911).
+`enqueueLastDescriptor` sets `pendingFrontDescriptor` but never notifies or touches the flag (connection_impl.cpp:910-918).
 If the queue is idle, the descriptor waits until the next enqueue or the next `dequeue` call, so `FrontDelivered` fails.
 This is treated as by design for now. It's not confirmed whether the code intends it.
