@@ -12,6 +12,8 @@
 
 BEGIN_NAMESPACE_OPENDAQ
 
+std::atomic<ConnectionImpl::EmptyDequeueHook> ConnectionImpl::emptyDequeueHook{nullptr};
+
 ConnectionImpl::ConnectionImpl(const InputPortPtr& port, const SignalPtr& signal, ContextPtr context)
     : port(port)
     , signalRef(signal)
@@ -40,6 +42,11 @@ ConnectionImpl::~ConnectionImpl()
     destroyChain(inboxTop.exchange(nullptr, std::memory_order_acquire));
     destroyChain(freeTop.exchange(nullptr, std::memory_order_acquire));
     destroyChain(nodeCache);
+}
+
+void ConnectionImpl::setEmptyDequeueHook(EmptyDequeueHook hook)
+{
+    emptyDequeueHook.store(hook, std::memory_order_relaxed);
 }
 
 void ConnectionImpl::destroyChain(PacketNode* chain)
@@ -366,6 +373,8 @@ ErrCode ConnectionImpl::dequeue(IPacket** packet)
         {
             if (packets.empty())
             {
+                if (const auto hook = emptyDequeueHook.load(std::memory_order_relaxed))
+                    hook(this);
                 queueEmptyFlag.store(true, std::memory_order_release);
                 LOGP_T("No packet to dequeue.")
                 *packet = nullptr;

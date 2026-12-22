@@ -13,6 +13,10 @@
 #include <opendaq/range_factory.h>
 #include <opendaq/connection_factory.h>
 #include <opendaq/connection_internal.h>
+#include <opendaq/connection_impl.h>
+#include <opendaq/logger_factory.h>
+#include <opendaq/scheduler_factory.h>
+#include <coretypes/ctutils.h>
 #include <coretypes/listobject_factory.h>
 #include <coretypes/number_ptr.h>
 #include <coreobjects/unit_factory.h>
@@ -917,6 +921,48 @@ TEST_F(DataPathTest, LostWakeupLiveness)
     cv.notify_all();
     consumer.join();
     ASSERT_EQ(received.load(), target);
+}
+
+TEST_F(DataPathTest, EnqueueDuringEmptyDequeueReachesConsumer)
+{
+    std::mutex m;
+    std::condition_variable cv;
+    bool pending = false;
+
+    const auto logger = Logger();
+    const auto context = Context(Scheduler(logger, 1), logger, nullptr, nullptr, nullptr);
+    const auto signal = makeSignal(plainDescriptor(SampleType::Int64));
+
+    auto port = InputPort(context, nullptr, "ip");
+    port.setNotificationMethod(PacketReadyNotification::SchedulerQueueWasEmpty);
+    port.setListener(createWithImplementation<IInputPortNotifications, NotifyDrainListener>(m, cv, pending));
+    port.connect(signal);
+    const auto connection = port.getConnection();
+
+    // Only the descriptor event: an empty dequeue would set the empty flag, and the test would pass on buggy code.
+    ASSERT_TRUE(connection.dequeue().assigned());
+
+    {
+        std::lock_guard<std::mutex> lock(m);
+        pending = false;
+    }
+
+    const auto enqueueInWindow = [](IConnection* target)
+    {
+        ConnectionImpl::setEmptyDequeueHook(nullptr);
+        ConnectionPtr::Borrow(target).enqueue(DataPacket(plainDescriptor(SampleType::Int64), 1));
+    };
+    Finally resetHook([] { ConnectionImpl::setEmptyDequeueHook(nullptr); });
+    ConnectionImpl::setEmptyDequeueHook(enqueueInWindow);
+
+    if (!connection.dequeue().assigned())
+    {
+        {
+            std::unique_lock<std::mutex> lock(m);
+            ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(1), [&] { return pending; }));
+        }
+        ASSERT_TRUE(connection.dequeue().assigned());
+    }
 }
 
 // A gap-check throw mid-drain parks the rest of the inbox in pendingDrainChain; the event and

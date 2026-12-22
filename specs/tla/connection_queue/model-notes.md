@@ -1,12 +1,12 @@
 # Connection queue model: facts from the code
 
-All references are to the code at `main` (ae44f9bfa).
+All references are to the code next to this spec; `check_refs.py` checks them.
 
 ## The suspected lost wakeup
-- `drainInbox` takes the inbox with `inboxTop.exchange(nullptr)` (`core/opendaq/signal/src/connection_impl.cpp:297`).
-- `dequeue` then checks `packets` and, when it's empty, does `queueEmptyFlag.store(true)` (`:367-369`). This is a separate step.
-- `pushChain` pushes with a CAS (`:116`), then does `queueEmptyFlag.exchange(false)` (`:118`). The port notifies only if that exchange read true (`input_port_impl.h:433-438`).
-- A push between `:297` and `:369` reads false, so no notification is sent. The consumer then stores true, and the packet stays in the inbox until the next push.
+- `drainInbox` takes the inbox with `inboxTop.exchange(nullptr)` (`core/opendaq/signal/src/connection_impl.cpp:304`).
+- `dequeue` then checks `packets` and, when it's empty, does `queueEmptyFlag.store(true)` (`:374-378`). This is a separate step.
+- `pushChain` pushes with a CAS (`:123`), then does `queueEmptyFlag.exchange(false)` (`:125`). The port notifies only if that exchange read true (`input_port_impl.h:433-438`).
+- A push between `:304` and `:378` reads false, so no notification is sent. The consumer then stores true, and the packet stays in the inbox until the next push.
 - The bug came in with #1259 (ad1b3bb68, "Remove mutexes from the data path"). Before it, the flag read, the enqueue and the empty check with the flag set all ran under one lock.
 - Every contended step is a single atomic exchange or CAS, so an interleaving model under sequential consistency is faithful.
 
@@ -18,7 +18,7 @@ All references are to the code at `main` (ae44f9bfa).
 - Every consumer op goes through `consumerOp`: tracker scope, then the `closedFlag` check, then `drainInbox`. Only `dequeue` on an empty queue sets the flag to true. Only `pushChain` sets it to false. It starts as true.
 - **Early exit stall:** if a consumer leaves its loop early, the flag stays false and nothing notifies again.
   - Pre-existing causes: a function block throws, or the consumer uses `dequeueAll` or `dequeueUpTo`.
-  - New with #1259: a gap-check throw in `drainInbox` (`:329`).
+  - New with #1259: a gap-check throw in `drainInbox` (`:336`).
 
 ## Producer
 - A single producer per connection is a rule written in a comment only (`connection_impl.h:37-39`).
