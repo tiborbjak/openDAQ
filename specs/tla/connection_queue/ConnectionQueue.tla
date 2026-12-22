@@ -1,7 +1,7 @@
 --------------------------- MODULE ConnectionQueue ---------------------------
 EXTENDS Integers, Sequences, FiniteSets
 
-CONSTANTS N, Workers, EarlyExit, FrontDescriptor, Close
+CONSTANTS N, Workers, EarlyExit, FrontDescriptor, Close, FixFlag
 
 Seed == 0
 FrontPkt == N + 1
@@ -98,6 +98,8 @@ w_check:    \* connection_impl.cpp:367-376
         {
             queueEmptyFlag := TRUE;
             result := "empty";
+            if (FixFlag)
+                goto w_recheck;
         }
         else
         {
@@ -116,6 +118,17 @@ w_exit:     \* connection_impl.cpp:352
         if (result # "packet")
             goto w_unlock;
     };
+w_recheck:  \* proposed fix after connection_impl.cpp:367-369: re-read the inbox
+    if (inbox = <<>>)
+        goto w_exit;
+w_reclaim:  \* proposed fix: queueEmptyFlag.exchange(false); TRUE reclaims the notification
+    if (queueEmptyFlag)
+    {
+        queueEmptyFlag := FALSE;
+        goto w_front;
+    }
+    else
+        goto w_exit;
 w_unlock:   \* scaling_fb_impl.cpp:218
     locked := FALSE;
     goto w_wait;
@@ -321,14 +334,17 @@ w_check(self) == /\ pc[self] = "w_check"
                  /\ IF pkts = <<>>
                        THEN /\ queueEmptyFlag' = TRUE
                             /\ result' = [result EXCEPT ![self] = "empty"]
+                            /\ IF FixFlag
+                                  THEN /\ pc' = [pc EXCEPT ![self] = "w_recheck"]
+                                  ELSE /\ pc' = [pc EXCEPT ![self] = "w_exit"]
                             /\ UNCHANGED << pkts, delivered >>
                        ELSE /\ delivered' = Append(delivered, Head(pkts))
                             /\ pkts' = Tail(pkts)
                             /\ \/ /\ result' = [result EXCEPT ![self] = "packet"]
                                \/ /\ EarlyExit
                                   /\ result' = [result EXCEPT ![self] = "stop"]
+                            /\ pc' = [pc EXCEPT ![self] = "w_exit"]
                             /\ UNCHANGED queueEmptyFlag
-                 /\ pc' = [pc EXCEPT ![self] = "w_exit"]
                  /\ UNCHANGED << inbox, tasks, locked, closedFlag, activeOps, 
                                  pendingFront, latched, published, sent, 
                                  dropped, behindFront, i, wasEmpty >>
@@ -343,6 +359,26 @@ w_exit(self) == /\ pc[self] = "w_exit"
                                 sent, delivered, dropped, behindFront, i, 
                                 wasEmpty, result >>
 
+w_recheck(self) == /\ pc[self] = "w_recheck"
+                   /\ IF inbox = <<>>
+                         THEN /\ pc' = [pc EXCEPT ![self] = "w_exit"]
+                         ELSE /\ pc' = [pc EXCEPT ![self] = "w_reclaim"]
+                   /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
+                                   closedFlag, activeOps, pendingFront, 
+                                   latched, published, sent, delivered, 
+                                   dropped, behindFront, i, wasEmpty, result >>
+
+w_reclaim(self) == /\ pc[self] = "w_reclaim"
+                   /\ IF queueEmptyFlag
+                         THEN /\ queueEmptyFlag' = FALSE
+                              /\ pc' = [pc EXCEPT ![self] = "w_front"]
+                         ELSE /\ pc' = [pc EXCEPT ![self] = "w_exit"]
+                              /\ UNCHANGED queueEmptyFlag
+                   /\ UNCHANGED << inbox, pkts, tasks, locked, closedFlag, 
+                                   activeOps, pendingFront, latched, published, 
+                                   sent, delivered, dropped, behindFront, i, 
+                                   wasEmpty, result >>
+
 w_unlock(self) == /\ pc[self] = "w_unlock"
                   /\ locked' = FALSE
                   /\ pc' = [pc EXCEPT ![self] = "w_wait"]
@@ -353,7 +389,8 @@ w_unlock(self) == /\ pc[self] = "w_unlock"
 
 Worker(self) == w_wait(self) \/ w_lock(self) \/ w_enter(self)
                    \/ w_closed(self) \/ w_front(self) \/ w_drain(self)
-                   \/ w_check(self) \/ w_exit(self) \/ w_unlock(self)
+                   \/ w_check(self) \/ w_exit(self) \/ w_recheck(self)
+                   \/ w_reclaim(self) \/ w_unlock(self)
 
 f_wait(self) == /\ pc[self] = "f_wait"
                 /\ latched

@@ -14,6 +14,7 @@ Modelled, one step per atomic operation:
   - an early exit from the consumer loop (`EarlyExit`);
   - `enqueueLastDescriptor` from `setListener` (`FrontDescriptor`);
   - `closeQueue` from a disconnect (`Close`).
+  - the proposed lost-wakeup fix (`FixFlag`, see *The fix*).
 
 Left out:
 
@@ -25,7 +26,7 @@ Left out:
 - Data packets dropped on an inactive port (connection_impl.cpp:145-150).
 - Memory ordering. TLC assumes sequential consistency, and the code doesn't use seq_cst everywhere: the flag store at :369 is a release store, the tracker exit is a release `fetch_sub`, and the load at :112 is relaxed.
   SC is still faithful for the current code. The flag's only reader is the exchange at :118, and the inbox's only reader is the exchange at :297. A read-modify-write always reads the latest value.
-  A fix that re-reads the inbox after the store at :369 would be a store followed by a load of another location, the store-buffering pattern. Both sides then need seq_cst, or seq_cst fences. TLC can't check that.
+  The fix below changes that; see *The fix*.
 
 ## Running
 
@@ -58,19 +59,24 @@ Use `-workers 1` for shortest traces. Add `-metadir <dir>` and `-noGenerateSpecT
 
 All use `N = 2` and `Workers = {w1, w2}`.
 
-| Cfg | EarlyExit | FrontDescriptor | Close | Properties | Expected |
-|---|---|---|---|---|---|
-| `ConnectionQueue.cfg` | | | | invariants, `AllDelivered` | `AllDelivered` fails: lost wakeup |
-| `EarlyExit.cfg` | ✓ | | | invariants, `AllDelivered` | `AllDelivered` fails: early-exit stall |
-| `EarlyExitLostWakeup.cfg` | ✓ | | | invariants, `AllDeliveredUnlessStop` | fails: lost wakeup |
-| `Front.cfg` | | ✓ | | invariants, `FrontAhead`, `FrontDelivered` | `FrontDelivered` fails |
-| `Safety.cfg` | ✓ | ✓ | ✓ | invariants, `FrontAhead`, `ClosedStaysEmpty` | passes |
+| Cfg | EarlyExit | FrontDescriptor | Close | FixFlag | Properties | Expected |
+|---|---|---|---|---|---|---|
+| `ConnectionQueue.cfg` | | | | | invariants, `AllDelivered` | `AllDelivered` fails: lost wakeup |
+| `EarlyExit.cfg` | ✓ | | | | invariants, `AllDelivered` | `AllDelivered` fails: early-exit stall |
+| `EarlyExitLostWakeup.cfg` | ✓ | | | | invariants, `AllDeliveredUnlessStop` | fails: lost wakeup |
+| `Front.cfg` | | ✓ | | | invariants, `FrontAhead`, `FrontDelivered` | `FrontDelivered` fails |
+| `Safety.cfg` | ✓ | ✓ | ✓ | | invariants, `FrontAhead`, `ClosedStaysEmpty` | passes |
+| `Fixed.cfg` | | | | ✓ | invariants, `AllDelivered` | passes |
+| `FixedEarlyExit.cfg` | ✓ | | | ✓ | invariants, `AllDelivered` | `AllDelivered` fails: early-exit stall |
+| `FixedEarlyExitLostWakeup.cfg` | ✓ | | | ✓ | invariants, `AllDeliveredUnlessStop` | passes |
+| `FixedFront.cfg` | | ✓ | | ✓ | invariants, `FrontAhead`, `FrontDelivered` | `FrontDelivered` fails |
+| `FixedSafety.cfg` | ✓ | ✓ | ✓ | ✓ | invariants, `FrontAhead`, `ClosedStaysEmpty` | passes |
 
 ## Scaled results
 
 TLC with `-workers 1 -deadlock`.
 A trace is the number of states before the final stuttering.
-Every run took under 10 s.
+Every run took under 15 s.
 
 | Cfg | N | Workers | Result | Distinct states | Depth | Trace |
 |---|---|---|---|---|---|---|
@@ -79,9 +85,9 @@ Every run took under 10 s.
 | ConnectionQueue | 3 | 1 | `AllDelivered` fails | 1,715 | 68 | 53 |
 | ConnectionQueue | 3 | 2 | `AllDelivered` fails | 5,847 | 74 | 53 |
 | EarlyExit | 2 | 1 | `AllDelivered` fails | 1,018 | 56 | 35 |
-| EarlyExit | 2 | 2 | `AllDelivered` fails | 2,963 | 62 | 35 |
-| EarlyExit | 3 | 1 | `AllDelivered` fails | 2,105 | 68 | 35 |
-| EarlyExit | 3 | 2 | `AllDelivered` fails | 7,035 | 74 | 35 |
+| EarlyExit | 2 | 2 | `AllDelivered` fails | 2,963 | 62 | 29 |
+| EarlyExit | 3 | 1 | `AllDelivered` fails | 2,105 | 68 | 41 |
+| EarlyExit | 3 | 2 | `AllDelivered` fails | 7,035 | 74 | 47 |
 | EarlyExitLostWakeup | 2 | 1 | `AllDeliveredUnlessStop` fails | 1,018 | 56 | 41 |
 | EarlyExitLostWakeup | 2 | 2 | `AllDeliveredUnlessStop` fails | 2,963 | 62 | 41 |
 | EarlyExitLostWakeup | 3 | 1 | `AllDeliveredUnlessStop` fails | 2,105 | 68 | 53 |
@@ -89,14 +95,34 @@ Every run took under 10 s.
 | Front | 2 | 1 | `FrontDelivered` fails | 12,901 | 67 | 52 |
 | Front | 2 | 2 | `FrontDelivered` fails | 39,913 | 73 | 52 |
 | Front | 3 | 1 | `FrontDelivered` fails | 31,381 | 79 | 64 |
-| Front | 3 | 2 | `FrontDelivered` fails | 45,090 (partial) | 51 | 46 |
-| Safety | 2 | 1 | passes | 65,131 | 71 | |
-| Safety | 2 | 2 | passes | 195,094 | 76 | |
-| Safety | 3 | 1 | passes | 162,074 | 83 | |
-| Safety | 3 | 2 | passes | 556,122 | 88 | |
+| Front | 3 | 2 | `FrontDelivered` fails | 112,239 | 85 | 64 |
+| Safety | 2 | 1 | passes | 65,131 | 71 |  |
+| Safety | 2 | 2 | passes | 195,094 | 76 |  |
+| Safety | 3 | 1 | passes | 162,074 | 83 |  |
+| Safety | 3 | 2 | passes | 556,122 | 88 |  |
+| Fixed | 2 | 1 | passes | 927 | 58 |  |
+| Fixed | 2 | 2 | passes | 2,813 | 64 |  |
+| Fixed | 3 | 1 | passes | 1,879 | 70 |  |
+| Fixed | 3 | 2 | passes | 6,643 | 76 |  |
+| FixedEarlyExit | 2 | 1 | `AllDelivered` fails | 1,110 | 58 | 35 |
+| FixedEarlyExit | 2 | 2 | `AllDelivered` fails | 3,311 | 64 | 29 |
+| FixedEarlyExit | 3 | 1 | `AllDelivered` fails | 2,269 | 70 | 47 |
+| FixedEarlyExit | 3 | 2 | `AllDelivered` fails | 7,831 | 76 | 41 |
+| FixedEarlyExitLostWakeup | 2 | 1 | passes | 1,110 | 58 |  |
+| FixedEarlyExitLostWakeup | 2 | 2 | passes | 3,311 | 64 |  |
+| FixedEarlyExitLostWakeup | 3 | 1 | passes | 2,269 | 70 |  |
+| FixedEarlyExitLostWakeup | 3 | 2 | passes | 7,831 | 76 |  |
+| FixedFront | 2 | 1 | `FrontDelivered` fails | 14,235 | 69 | 53 |
+| FixedFront | 2 | 2 | `FrontDelivered` fails | (partial) | | 53 |
+| FixedFront | 3 | 1 | `FrontDelivered` fails | 34,169 | 81 | 65 |
+| FixedFront | 3 | 2 | `FrontDelivered` fails | 126,463 | 87 | 65 |
+| FixedSafety | 2 | 1 | passes | 69,191 | 73 |  |
+| FixedSafety | 2 | 2 | passes | 211,282 | 78 |  |
+| FixedSafety | 3 | 1 | passes | 170,734 | 85 |  |
+| FixedSafety | 3 | 2 | passes | 601,090 | 90 |  |
 
-Front with N = 3 and two workers stopped early: TLC's periodic liveness check found the violation before the state space was exhausted.
-TLC's liveness counterexamples are not guaranteed to be the shortest.
+Runs marked partial stopped early: TLC's periodic liveness check found the violation before the state space was exhausted. Whether that happens depends on timing, so the state count of a failing run can vary.
+TLC's liveness counterexamples are not guaranteed to be the shortest, and their length can vary between runs.
 
 ## The lost wakeup
 
@@ -123,6 +149,19 @@ The steps after the window can come in a different order between TLC runs. Liven
 End state: `inbox = <<2>>`, `queueEmptyFlag = TRUE`, `tasks = 0`, the lock free.
 Packet 2 stays in the inbox until the next enqueue: that exchange reads `true` and schedules a task.
 The flag store at :369 runs after the drain at :297 as a separate step, so a push in between is lost.
+
+## The fix
+
+`FixFlag` models a proposed change to the empty branch of `dequeue` (connection_impl.cpp:367-369):
+- After `queueEmptyFlag.store(true)`, re-read the inbox.
+- If it's non-empty and `queueEmptyFlag.exchange(false)` reads `true`, the consumer has reclaimed the notification and drains again.
+- If the exchange reads `false`, a producer took the flag after the store and will notify, so `dequeue` returns null.
+
+With the fix, TLC finds no lost wakeup at these bounds.
+It doesn't cover the early-exit stall or the front descriptor.
+The exchange only saves a redundant task: draining again without it is also correct.
+
+Memory ordering: the flag store and the inbox re-read form the store-buffering pattern with the producer's CAS (:116) and exchange (:118). All four accesses need seq_cst, or seq_cst fences; release on the CAS isn't enough. TLC assumes sequential consistency and can't check that.
 
 ## The early-exit stall
 
