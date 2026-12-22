@@ -25,7 +25,8 @@ variables
     published = FALSE,
     sent = {},
     delivered = <<>>,
-    dropped = {};
+    dropped = {},
+    behindFront = {};
 
 fair process (Producer = "producer")
 variables i = Seed, wasEmpty = FALSE;
@@ -85,6 +86,7 @@ w_closed:   \* connection_impl.cpp:348-349, 360-363
 w_front:    \* connection_impl.cpp:289-293
         if (pendingFront # NoPacket)
         {
+            behindFront := Range(pkts) \cup Range(inbox);
             pkts := <<pendingFront>> \o pkts;
             pendingFront := NoPacket;
         };
@@ -158,11 +160,11 @@ cl_drop:    \* connection_impl.cpp:648-653
 \* BEGIN TRANSLATION
 VARIABLES pc, inbox, pkts, queueEmptyFlag, tasks, locked, closedFlag, 
           activeOps, pendingFront, latched, published, sent, delivered, 
-          dropped, i, wasEmpty, result
+          dropped, behindFront, i, wasEmpty, result
 
 vars == << pc, inbox, pkts, queueEmptyFlag, tasks, locked, closedFlag, 
            activeOps, pendingFront, latched, published, sent, delivered, 
-           dropped, i, wasEmpty, result >>
+           dropped, behindFront, i, wasEmpty, result >>
 
 ProcSet == {"producer"} \cup (Workers) \cup ((IF FrontDescriptor THEN {"front"} ELSE {})) \cup ((IF Close THEN {"closer"} ELSE {}))
 
@@ -180,6 +182,7 @@ Init == (* Global variables *)
         /\ sent = {}
         /\ delivered = <<>>
         /\ dropped = {}
+        /\ behindFront = {}
         (* Process Producer *)
         /\ i = Seed
         /\ wasEmpty = FALSE
@@ -203,7 +206,7 @@ p_enter == /\ pc["producer"] = "p_enter"
                       /\ UNCHANGED << activeOps, latched, sent >>
            /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                            closedFlag, pendingFront, published, delivered, 
-                           dropped, i, wasEmpty, result >>
+                           dropped, behindFront, i, wasEmpty, result >>
 
 p_closed == /\ pc["producer"] = "p_closed"
             /\ IF closedFlag
@@ -215,14 +218,14 @@ p_closed == /\ pc["producer"] = "p_closed"
                        /\ UNCHANGED << activeOps, dropped, i >>
             /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                             closedFlag, pendingFront, latched, published, sent, 
-                            delivered, wasEmpty, result >>
+                            delivered, behindFront, wasEmpty, result >>
 
 p_push == /\ pc["producer"] = "p_push"
           /\ inbox' = Append(inbox, i)
           /\ pc' = [pc EXCEPT !["producer"] = "p_xchg"]
           /\ UNCHANGED << pkts, queueEmptyFlag, tasks, locked, closedFlag, 
                           activeOps, pendingFront, latched, published, sent, 
-                          delivered, dropped, i, wasEmpty, result >>
+                          delivered, dropped, behindFront, i, wasEmpty, result >>
 
 p_xchg == /\ pc["producer"] = "p_xchg"
           /\ wasEmpty' = queueEmptyFlag
@@ -230,14 +233,14 @@ p_xchg == /\ pc["producer"] = "p_xchg"
           /\ pc' = [pc EXCEPT !["producer"] = "p_exit"]
           /\ UNCHANGED << inbox, pkts, tasks, locked, closedFlag, activeOps, 
                           pendingFront, latched, published, sent, delivered, 
-                          dropped, i, result >>
+                          dropped, behindFront, i, result >>
 
 p_exit == /\ pc["producer"] = "p_exit"
           /\ activeOps' = activeOps - 1
           /\ pc' = [pc EXCEPT !["producer"] = "p_notify"]
           /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                           closedFlag, pendingFront, latched, published, sent, 
-                          delivered, dropped, i, wasEmpty, result >>
+                          delivered, dropped, behindFront, i, wasEmpty, result >>
 
 p_notify == /\ pc["producer"] = "p_notify"
             /\ IF i = Seed \/ wasEmpty
@@ -252,7 +255,7 @@ p_notify == /\ pc["producer"] = "p_notify"
             /\ pc' = [pc EXCEPT !["producer"] = "p_enter"]
             /\ UNCHANGED << inbox, pkts, queueEmptyFlag, locked, closedFlag, 
                             activeOps, pendingFront, latched, sent, delivered, 
-                            dropped, wasEmpty, result >>
+                            dropped, behindFront, wasEmpty, result >>
 
 Producer == p_enter \/ p_closed \/ p_push \/ p_xchg \/ p_exit \/ p_notify
 
@@ -262,8 +265,8 @@ w_wait(self) == /\ pc[self] = "w_wait"
                 /\ pc' = [pc EXCEPT ![self] = "w_lock"]
                 /\ UNCHANGED << inbox, pkts, queueEmptyFlag, locked, 
                                 closedFlag, activeOps, pendingFront, latched, 
-                                published, sent, delivered, dropped, i, 
-                                wasEmpty, result >>
+                                published, sent, delivered, dropped, 
+                                behindFront, i, wasEmpty, result >>
 
 w_lock(self) == /\ pc[self] = "w_lock"
                 /\ ~locked
@@ -271,14 +274,16 @@ w_lock(self) == /\ pc[self] = "w_lock"
                 /\ pc' = [pc EXCEPT ![self] = "w_enter"]
                 /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, closedFlag, 
                                 activeOps, pendingFront, latched, published, 
-                                sent, delivered, dropped, i, wasEmpty, result >>
+                                sent, delivered, dropped, behindFront, i, 
+                                wasEmpty, result >>
 
 w_enter(self) == /\ pc[self] = "w_enter"
                  /\ activeOps' = activeOps + 1
                  /\ pc' = [pc EXCEPT ![self] = "w_closed"]
                  /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                  closedFlag, pendingFront, latched, published, 
-                                 sent, delivered, dropped, i, wasEmpty, result >>
+                                 sent, delivered, dropped, behindFront, i, 
+                                 wasEmpty, result >>
 
 w_closed(self) == /\ pc[self] = "w_closed"
                   /\ IF closedFlag
@@ -288,15 +293,16 @@ w_closed(self) == /\ pc[self] = "w_closed"
                              /\ UNCHANGED activeOps
                   /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                   closedFlag, pendingFront, latched, published, 
-                                  sent, delivered, dropped, i, wasEmpty, 
-                                  result >>
+                                  sent, delivered, dropped, behindFront, i, 
+                                  wasEmpty, result >>
 
 w_front(self) == /\ pc[self] = "w_front"
                  /\ IF pendingFront # NoPacket
-                       THEN /\ pkts' = <<pendingFront>> \o pkts
+                       THEN /\ behindFront' = (Range(pkts) \cup Range(inbox))
+                            /\ pkts' = <<pendingFront>> \o pkts
                             /\ pendingFront' = NoPacket
                        ELSE /\ TRUE
-                            /\ UNCHANGED << pkts, pendingFront >>
+                            /\ UNCHANGED << pkts, pendingFront, behindFront >>
                  /\ pc' = [pc EXCEPT ![self] = "w_drain"]
                  /\ UNCHANGED << inbox, queueEmptyFlag, tasks, locked, 
                                  closedFlag, activeOps, latched, published, 
@@ -308,7 +314,8 @@ w_drain(self) == /\ pc[self] = "w_drain"
                  /\ pc' = [pc EXCEPT ![self] = "w_check"]
                  /\ UNCHANGED << queueEmptyFlag, tasks, locked, closedFlag, 
                                  activeOps, pendingFront, latched, published, 
-                                 sent, delivered, dropped, i, wasEmpty, result >>
+                                 sent, delivered, dropped, behindFront, i, 
+                                 wasEmpty, result >>
 
 w_check(self) == /\ pc[self] = "w_check"
                  /\ IF pkts = <<>>
@@ -324,7 +331,7 @@ w_check(self) == /\ pc[self] = "w_check"
                  /\ pc' = [pc EXCEPT ![self] = "w_exit"]
                  /\ UNCHANGED << inbox, tasks, locked, closedFlag, activeOps, 
                                  pendingFront, latched, published, sent, 
-                                 dropped, i, wasEmpty >>
+                                 dropped, behindFront, i, wasEmpty >>
 
 w_exit(self) == /\ pc[self] = "w_exit"
                 /\ activeOps' = activeOps - 1
@@ -333,15 +340,16 @@ w_exit(self) == /\ pc[self] = "w_exit"
                       ELSE /\ pc' = [pc EXCEPT ![self] = "w_enter"]
                 /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                 closedFlag, pendingFront, latched, published, 
-                                sent, delivered, dropped, i, wasEmpty, result >>
+                                sent, delivered, dropped, behindFront, i, 
+                                wasEmpty, result >>
 
 w_unlock(self) == /\ pc[self] = "w_unlock"
                   /\ locked' = FALSE
                   /\ pc' = [pc EXCEPT ![self] = "w_wait"]
                   /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, 
                                   closedFlag, activeOps, pendingFront, latched, 
-                                  published, sent, delivered, dropped, i, 
-                                  wasEmpty, result >>
+                                  published, sent, delivered, dropped, 
+                                  behindFront, i, wasEmpty, result >>
 
 Worker(self) == w_wait(self) \/ w_lock(self) \/ w_enter(self)
                    \/ w_closed(self) \/ w_front(self) \/ w_drain(self)
@@ -352,15 +360,16 @@ f_wait(self) == /\ pc[self] = "f_wait"
                 /\ pc' = [pc EXCEPT ![self] = "f_enter"]
                 /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                 closedFlag, activeOps, pendingFront, latched, 
-                                published, sent, delivered, dropped, i, 
-                                wasEmpty, result >>
+                                published, sent, delivered, dropped, 
+                                behindFront, i, wasEmpty, result >>
 
 f_enter(self) == /\ pc[self] = "f_enter"
                  /\ activeOps' = activeOps + 1
                  /\ pc' = [pc EXCEPT ![self] = "f_closed"]
                  /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                  closedFlag, pendingFront, latched, published, 
-                                 sent, delivered, dropped, i, wasEmpty, result >>
+                                 sent, delivered, dropped, behindFront, i, 
+                                 wasEmpty, result >>
 
 f_closed(self) == /\ pc[self] = "f_closed"
                   /\ IF closedFlag
@@ -370,8 +379,8 @@ f_closed(self) == /\ pc[self] = "f_closed"
                              /\ UNCHANGED activeOps
                   /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                   closedFlag, pendingFront, latched, published, 
-                                  sent, delivered, dropped, i, wasEmpty, 
-                                  result >>
+                                  sent, delivered, dropped, behindFront, i, 
+                                  wasEmpty, result >>
 
 f_set(self) == /\ pc[self] = "f_set"
                /\ pendingFront' = FrontPkt
@@ -379,14 +388,16 @@ f_set(self) == /\ pc[self] = "f_set"
                /\ pc' = [pc EXCEPT ![self] = "f_exit"]
                /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                closedFlag, activeOps, latched, published, 
-                               delivered, dropped, i, wasEmpty, result >>
+                               delivered, dropped, behindFront, i, wasEmpty, 
+                               result >>
 
 f_exit(self) == /\ pc[self] = "f_exit"
                 /\ activeOps' = activeOps - 1
                 /\ pc' = [pc EXCEPT ![self] = "Done"]
                 /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                 closedFlag, pendingFront, latched, published, 
-                                sent, delivered, dropped, i, wasEmpty, result >>
+                                sent, delivered, dropped, behindFront, i, 
+                                wasEmpty, result >>
 
 FrontSetter(self) == f_wait(self) \/ f_enter(self) \/ f_closed(self)
                         \/ f_set(self) \/ f_exit(self)
@@ -396,23 +407,24 @@ cl_wait(self) == /\ pc[self] = "cl_wait"
                  /\ pc' = [pc EXCEPT ![self] = "cl_set"]
                  /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                  closedFlag, activeOps, pendingFront, latched, 
-                                 published, sent, delivered, dropped, i, 
-                                 wasEmpty, result >>
+                                 published, sent, delivered, dropped, 
+                                 behindFront, i, wasEmpty, result >>
 
 cl_set(self) == /\ pc[self] = "cl_set"
                 /\ closedFlag' = TRUE
                 /\ pc' = [pc EXCEPT ![self] = "cl_idle"]
                 /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                 activeOps, pendingFront, latched, published, 
-                                sent, delivered, dropped, i, wasEmpty, result >>
+                                sent, delivered, dropped, behindFront, i, 
+                                wasEmpty, result >>
 
 cl_idle(self) == /\ pc[self] = "cl_idle"
                  /\ activeOps = 0
                  /\ pc' = [pc EXCEPT ![self] = "cl_drop"]
                  /\ UNCHANGED << inbox, pkts, queueEmptyFlag, tasks, locked, 
                                  closedFlag, activeOps, pendingFront, latched, 
-                                 published, sent, delivered, dropped, i, 
-                                 wasEmpty, result >>
+                                 published, sent, delivered, dropped, 
+                                 behindFront, i, wasEmpty, result >>
 
 cl_drop(self) == /\ pc[self] = "cl_drop"
                  /\ dropped' = (dropped \cup Range(inbox) \cup Range(pkts)
@@ -423,7 +435,7 @@ cl_drop(self) == /\ pc[self] = "cl_drop"
                  /\ pc' = [pc EXCEPT ![self] = "Done"]
                  /\ UNCHANGED << queueEmptyFlag, tasks, locked, closedFlag, 
                                  activeOps, latched, published, sent, 
-                                 delivered, i, wasEmpty, result >>
+                                 delivered, behindFront, i, wasEmpty, result >>
 
 Closer(self) == cl_wait(self) \/ cl_set(self) \/ cl_idle(self)
                    \/ cl_drop(self)
@@ -462,8 +474,51 @@ TypeOK ==
     /\ sent \subseteq Packets
     /\ delivered \in Seq(Packets)
     /\ dropped \subseteq Packets
+    /\ behindFront \subseteq Packets
     /\ i \in 0..(N + 1)
     /\ wasEmpty \in BOOLEAN
     /\ result \in [Workers -> {"none", "empty", "packet", "stop"}]
+
+
+Queued == Range(inbox) \cup Range(pkts) \cup (IF pendingFront # NoPacket THEN {pendingFront} ELSE {})
+
+InFlight == IF pc["producer"] \in {"p_closed", "p_push"} THEN {i} ELSE {}
+
+Conservation == Range(delivered) \cup Queued \cup dropped \cup InFlight = sent
+
+Count(s, x) == Cardinality({k \in DOMAIN s : s[k] = x})
+
+Occurrences(x) == Count(delivered, x) + Count(inbox, x) + Count(pkts, x)
+                  + (IF pendingFront = x THEN 1 ELSE 0)
+
+NoDuplicates ==
+    /\ \A x \in Packets : Occurrences(x) <= 1
+    /\ Range(delivered) \cap dropped = {}
+
+DescriptorFirst == delivered # <<>> => delivered[1] \in {Seed, FrontPkt}
+
+InOrder == LET d == SelectSeq(delivered, LAMBDA x : x # FrontPkt) IN \A k \in DOMAIN d : d[k] = k - 1
+
+FrontAhead ==
+    \A k \in DOMAIN delivered :
+        delivered[k] \in behindFront => \E j \in 1..(k - 1) : delivered[j] = FrontPkt
+
+CloserDone == "closer" \in DOMAIN pc /\ pc["closer"] = "Done"
+
+ClosedStaysEmpty ==
+    [][CloserDone => /\ inbox' = <<>>
+                     /\ pkts' = <<>>
+                     /\ pendingFront' = NoPacket
+                     /\ delivered' = delivered]_vars
+
+\* Lost wakeup; with EarlyExit also the early-exit stall.
+AllDelivered == <>(pc["producer"] = "Done" /\ inbox = <<>> /\ pkts = <<>>)
+
+\* Lost wakeup only: excludes the early-exit stall.
+AllDeliveredUnlessStop == [](\A w \in Workers : result[w] # "stop") => AllDelivered
+
+\* Treated as by design for now: setting the front descriptor never notifies.
+\* Not confirmed whether the code intends that.
+FrontDelivered == (pendingFront = FrontPkt) ~> (FrontPkt \in Range(delivered))
 
 =============================================================================
