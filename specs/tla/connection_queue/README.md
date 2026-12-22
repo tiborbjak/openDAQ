@@ -40,6 +40,22 @@ $JAVA -XX:+UseParallelGC -cp $TLA tlc2.TLC -workers 1 -deadlock -config Connecti
 Workers wait for a task forever, so every end state is a deadlock in TLC's sense. Run TLC with `-deadlock`. The liveness properties detect a stuck queue.
 Use `-workers 1` for shortest traces. Add `-metadir <dir>` and `-noGenerateSpecTE` to keep `states/` and trace files out of this directory.
 
+## Checking the line references
+
+```bash
+python3 specs/tla/connection_queue/check_refs.py   # from the repo root
+python3 check_refs.py                              # from this directory
+```
+
+The table in `check_refs.py` lists each modelled step: its label, the code lines it models and anchors, short pieces of code that must appear there.
+The script checks the anchors against the code, checks that the `\* file:line` comments of each label in `ConnectionQueue.tla` equal the table, and checks the `file:line` refs in this file and `model-notes.md`.
+`--root <dir>` checks the C++ sources of another tree.
+
+When it fails, it prints the step, the expected location and anchor, and where the anchor is now.
+Re-check that the step's code still does what the model says, not only that it moved.
+Then update the table and the comment in `ConnectionQueue.tla` together, and the refs in the docs.
+If the code changed in substance, update the model too.
+
 ## Properties
 
 | Name | Kind | Checks |
