@@ -1,0 +1,137 @@
+# Connection queue model
+
+A PlusCal model of the lock-free packet queue in `ConnectionImpl` (`core/opendaq/signal/src/connection_impl.cpp`), checked with TLC.
+Line references are to `ae44f9bfa`. The facts the model rests on are in `model-notes.md`.
+
+## Scope
+
+Modelled, one step per atomic operation:
+
+- The producer: the creation seed (descriptor event), then `N` data packets. Each enqueue is the tracker enter, the `closedFlag` check, the CAS push onto the inbox, `queueEmptyFlag.exchange(false)`, the tracker exit and the notification.
+- `SchedulerQueueWasEmpty` notification: data packets schedule a task only when the exchange read `true`. The seed always schedules one.
+- Workers: a set of scheduler threads. Each takes a pending task, takes the function block's acquisition lock and calls `dequeue` until it returns null. `dequeue` is the tracker enter, the closed check, the front-descriptor exchange, the inbox drain, then the empty check with `queueEmptyFlag.store(true)`.
+- Optional:
+  - an early exit from the consumer loop (`EarlyExit`);
+  - `enqueueLastDescriptor` from `setListener` (`FrontDescriptor`);
+  - `closeQueue` from a disconnect (`Close`).
+
+Left out:
+
+- `enqueueMultiple`. It pushes a chain through the same CAS and exchange.
+- `pendingDrainChain` and the gap check. The early exit stands in for a gap-check throw.
+- The SameThread and Scheduler notification modes. They notify on every enqueue.
+- `setDescriptor` racing `sendPacket` on `nodeCache`. That's a memory-safety issue, not an interleaving one.
+- More than one producer, and more than one `enqueueLastDescriptor` call.
+- Data packets dropped on an inactive port (connection_impl.cpp:145-150).
+- Memory ordering. TLC assumes sequential consistency, and the code doesn't use seq_cst everywhere: the flag store at :369 is a release store, the tracker exit is a release `fetch_sub`, and the load at :112 is relaxed.
+  SC is still faithful for the current code. The flag's only reader is the exchange at :118, and the inbox's only reader is the exchange at :297. A read-modify-write always reads the latest value.
+  A fix that re-reads the inbox after the store at :369 would be a store followed by a load of another location, the store-buffering pattern. Both sides then need seq_cst, or seq_cst fences. TLC can't check that.
+
+## Running
+
+```bash
+TLA=~/tools/tla/tla2tools.jar
+JAVA=~/tools/jdk21/bin/java
+$JAVA -cp $TLA pcal.trans -nocfg ConnectionQueue.tla   # after editing the algorithm
+$JAVA -XX:+UseParallelGC -cp $TLA tlc2.TLC -workers 1 -deadlock -config ConnectionQueue.cfg ConnectionQueue.tla
+```
+
+Workers wait for a task forever, so every end state is a deadlock in TLC's sense. Run TLC with `-deadlock`. The liveness properties detect a stuck queue.
+Use `-workers 1` for shortest traces. Add `-metadir <dir>` and `-noGenerateSpecTE` to keep `states/` and trace files out of this directory.
+
+## Properties
+
+| Name | Kind | Checks |
+|---|---|---|
+| `TypeOK` | invariant | Types. |
+| `Conservation` | invariant | Every sent packet is delivered, queued, dropped or in the producer's hands. |
+| `NoDuplicates` | invariant | No packet is queued or delivered twice, or both delivered and dropped. |
+| `DescriptorFirst` | invariant | The first delivered packet is the seed or the front descriptor. |
+| `InOrder` | invariant | Apart from the front descriptor, packets are delivered in send order. |
+| `FrontAhead` | invariant | The front descriptor is delivered before every packet that was queued when the consumer took it. |
+| `ClosedStaysEmpty` | action | After `closeQueue` drops the queue, it stays empty and nothing more is delivered. |
+| `AllDelivered` | liveness | Once the producer is done, the queue eventually empties. |
+| `AllDeliveredUnlessStop` | liveness | `AllDelivered`, for behaviours without an early exit. |
+| `FrontDelivered` | liveness | A front descriptor that was set is eventually delivered. |
+
+## Configurations
+
+All use `N = 2` and `Workers = {w1, w2}`.
+
+| Cfg | EarlyExit | FrontDescriptor | Close | Properties | Expected |
+|---|---|---|---|---|---|
+| `ConnectionQueue.cfg` | | | | invariants, `AllDelivered` | `AllDelivered` fails: lost wakeup |
+| `EarlyExit.cfg` | ✓ | | | invariants, `AllDelivered` | `AllDelivered` fails: early-exit stall |
+| `EarlyExitLostWakeup.cfg` | ✓ | | | invariants, `AllDeliveredUnlessStop` | fails: lost wakeup |
+| `Front.cfg` | | ✓ | | invariants, `FrontAhead`, `FrontDelivered` | `FrontDelivered` fails |
+| `Safety.cfg` | ✓ | ✓ | ✓ | invariants, `FrontAhead`, `ClosedStaysEmpty` | passes |
+
+## Scaled results
+
+TLC with `-workers 1 -deadlock`.
+A trace is the number of states before the final stuttering.
+Every run took under 10 s.
+
+| Cfg | N | Workers | Result | Distinct states | Depth | Trace |
+|---|---|---|---|---|---|---|
+| ConnectionQueue | 2 | 1 | `AllDelivered` fails | 835 | 56 | 41 |
+| ConnectionQueue | 2 | 2 | `AllDelivered` fails | 2,465 | 62 | 41 |
+| ConnectionQueue | 3 | 1 | `AllDelivered` fails | 1,715 | 68 | 53 |
+| ConnectionQueue | 3 | 2 | `AllDelivered` fails | 5,847 | 74 | 53 |
+| EarlyExit | 2 | 1 | `AllDelivered` fails | 1,018 | 56 | 35 |
+| EarlyExit | 2 | 2 | `AllDelivered` fails | 2,963 | 62 | 35 |
+| EarlyExit | 3 | 1 | `AllDelivered` fails | 2,105 | 68 | 35 |
+| EarlyExit | 3 | 2 | `AllDelivered` fails | 7,035 | 74 | 35 |
+| EarlyExitLostWakeup | 2 | 1 | `AllDeliveredUnlessStop` fails | 1,018 | 56 | 41 |
+| EarlyExitLostWakeup | 2 | 2 | `AllDeliveredUnlessStop` fails | 2,963 | 62 | 41 |
+| EarlyExitLostWakeup | 3 | 1 | `AllDeliveredUnlessStop` fails | 2,105 | 68 | 53 |
+| EarlyExitLostWakeup | 3 | 2 | `AllDeliveredUnlessStop` fails | 7,035 | 74 | 53 |
+| Front | 2 | 1 | `FrontDelivered` fails | 12,901 | 67 | 52 |
+| Front | 2 | 2 | `FrontDelivered` fails | 39,913 | 73 | 52 |
+| Front | 3 | 1 | `FrontDelivered` fails | 31,381 | 79 | 64 |
+| Front | 3 | 2 | `FrontDelivered` fails | 45,090 (partial) | 51 | 46 |
+| Safety | 2 | 1 | passes | 65,131 | 71 | |
+| Safety | 2 | 2 | passes | 195,094 | 76 | |
+| Safety | 3 | 1 | passes | 162,074 | 83 | |
+| Safety | 3 | 2 | passes | 556,122 | 88 | |
+
+Front with N = 3 and two workers stopped early: TLC's periodic liveness check found the violation before the state space was exhausted.
+TLC's liveness counterexamples are not guaranteed to be the shortest.
+
+## The lost wakeup
+
+`ConnectionQueue.cfg` with `N = 2` and one worker, 41 states.
+
+Setup (states 1-32):
+- The seed is pushed. Its exchange reads `true`, and it schedules a task.
+- Packet 1 is pushed. Its exchange reads `false`, so it schedules none.
+- `w1` takes the task and the lock, and delivers the seed and packet 1.
+- The producer has passed the closed check for packet 2.
+
+The window:
+
+| State | Process | Label | Code | Change |
+|---|---|---|---|---|
+| 33 | w1 | `w_drain` | connection_impl.cpp:297 | Takes the empty inbox: `pkts = <<>>`. |
+| 34 | producer | `p_push` | connection_impl.cpp:112-116 | `inbox = <<2>>`. |
+| 35 | producer | `p_xchg` | connection_impl.cpp:118 | The exchange reads `queueEmptyFlag = FALSE`, so `wasEmpty = FALSE`. |
+| 36 | w1 | `w_check` | connection_impl.cpp:367-369 | `pkts` is empty: `queueEmptyFlag = TRUE`. |
+
+After that, the producer doesn't notify because `wasEmpty` is false (input_port_impl.h:435-436), and it is done. `w1` returns null from `dequeue` and releases the lock (scaling_fb_impl.cpp:218).
+The steps after the window can come in a different order between TLC runs. Liveness counterexamples vary, and only the window matters.
+
+End state: `inbox = <<2>>`, `queueEmptyFlag = TRUE`, `tasks = 0`, the lock free.
+Packet 2 stays in the inbox until the next enqueue: that exchange reads `true` and schedules a task.
+The flag store at :369 runs after the drain at :297 as a separate step, so a push in between is lost.
+
+## The early-exit stall
+
+A consumer that leaves its `dequeue` loop before `dequeue` returns null leaves `queueEmptyFlag` false. Later enqueues then never notify.
+These causes predate #1259: the function block throws while processing a packet, or the consumer uses `dequeueAll` or `dequeueUpTo` and doesn't call `dequeue` until it's empty.
+This one is new with #1259: a gap-check throw inside `drainInbox` (connection_impl.cpp:325-330).
+
+## The front descriptor
+
+`enqueueLastDescriptor` sets `pendingFrontDescriptor` but never notifies or touches the flag (connection_impl.cpp:894-902).
+If the queue is idle, the descriptor waits until the next enqueue or the next `dequeue` call, so `FrontDelivered` fails.
+This is treated as by design for now. It's not confirmed whether the code intends it.
