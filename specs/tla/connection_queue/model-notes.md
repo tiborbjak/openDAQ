@@ -2,20 +2,21 @@
 
 All references are to the code next to this spec; `check_refs.py` checks them.
 
-## The suspected lost wakeup
+## The lost wakeup
 - `drainInbox` takes the inbox with `inboxTop.exchange(nullptr)` (`core/opendaq/signal/src/connection_impl.cpp:304`).
 - `dequeue` then checks `packets` and, when it's empty, does `queueEmptyFlag.store(true)` (`:374-378`). This is a separate step.
 - `pushChain` pushes with a CAS (`:123`), then does `queueEmptyFlag.exchange(false)` (`:125`). The port notifies only if that exchange read true (`input_port_impl.h:433-438`).
-- A push between `:304` and `:378` reads false, so no notification is sent. The consumer then stores true, and the packet stays in the inbox until the next push.
+- Before the fix, a push between `:304` and `:378` read false, so no notification was sent. The consumer then stored true, and the packet stayed in the inbox until the next push.
+- The fix: after the store, `dequeue` loads `inboxTop` (`:381`). If it's non-empty and `queueEmptyFlag.exchange(false)` reads true, it drains again (`:388`).
 - The bug came in with #1259 (ad1b3bb68, "Remove mutexes from the data path"). Before it, the flag read, the enqueue and the empty check with the flag set all ran under one lock.
-- Every contended step is a single atomic exchange or CAS, so an interleaving model under sequential consistency is faithful.
+- Every contended step is a single atomic exchange, CAS or seq_cst access, so an interleaving model under sequential consistency is faithful.
 
 ## Consumer
 - Only `SchedulerQueueWasEmpty` mode depends on the flag. SameThread and Scheduler notify on every enqueue, and `enqueueOnThisThread` and `enqueueWithScheduler` notify in every mode.
 - Users of the mode: scaling and struct decoder (in `ref_fb_module`), and passthrough (in `licensing_module`). All are examples, but the mode is public and bound in Python and C.
 - On a notification, `scheduleWork` runs a task on the taskflow pool (`scheduler_impl.cpp:262`). There is no coalescing, so several tasks can be pending or running.
 - Each function block takes its acquisition mutex and calls `dequeue` until it returns null. This makes consumption mutually exclusive per connection.
-- Every consumer op goes through `consumerOp`: tracker scope, then the `closedFlag` check, then `drainInbox`. Only `dequeue` on an empty queue sets the flag to true. Only `pushChain` sets it to false. It starts as true.
+- Every consumer op goes through `consumerOp`: tracker scope, then the `closedFlag` check, then `drainInbox`. Only `dequeue` on an empty queue sets the flag to true. Only `pushChain` (`:125`) and the reclaim in `dequeue` (`:381`) set it to false. It starts as true.
 - **Early exit stall:** if a consumer leaves its loop early, the flag stays false and nothing notifies again.
   - Pre-existing causes: a function block throws, or the consumer uses `dequeueAll` or `dequeueUpTo`.
   - New with #1259: a gap-check throw in `drainInbox` (`:336`).

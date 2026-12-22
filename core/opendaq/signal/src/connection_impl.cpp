@@ -120,9 +120,9 @@ bool ConnectionImpl::pushChain(PacketNode* first, PacketNode* last, bool& queueW
     do
     {
         last->next.store(cur, std::memory_order_relaxed);
-    } while (!inboxTop.compare_exchange_weak(cur, first, std::memory_order_release, std::memory_order_relaxed));
+    } while (!inboxTop.compare_exchange_weak(cur, first, std::memory_order_seq_cst, std::memory_order_relaxed));
 
-    queueWasEmpty = queueEmptyFlag.exchange(false, std::memory_order_acq_rel);
+    queueWasEmpty = queueEmptyFlag.exchange(false, std::memory_order_seq_cst);
     return true;
 }
 
@@ -375,10 +375,17 @@ ErrCode ConnectionImpl::dequeue(IPacket** packet)
             {
                 if (const auto hook = emptyDequeueHook.load(std::memory_order_relaxed))
                     hook(this);
-                queueEmptyFlag.store(true, std::memory_order_release);
-                LOGP_T("No packet to dequeue.")
-                *packet = nullptr;
-                return OPENDAQ_NO_MORE_ITEMS;
+                queueEmptyFlag.store(true, std::memory_order_seq_cst);
+
+                // a push between the drain and the store would otherwise go unnotified
+                if (!inboxTop.load(std::memory_order_seq_cst) || !queueEmptyFlag.exchange(false, std::memory_order_acq_rel))
+                {
+                    LOGP_T("No packet to dequeue.")
+                    *packet = nullptr;
+                    return OPENDAQ_NO_MORE_ITEMS;
+                }
+
+                drainInbox();
             }
 
             *packet = packets.front().detach();
