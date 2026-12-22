@@ -86,6 +86,10 @@ public:
     ErrCode INTERFACE_FUNC enqueueLastDescriptor() override;
     ErrCode INTERFACE_FUNC closeQueue() override;
 
+    // For tests: called by dequeue on an empty queue right before it marks the queue empty.
+    using EmptyDequeueHook = void (*)(IConnection* connection);
+    PUBLIC_EXPORT static void setEmptyDequeueHook(EmptyDequeueHook hook);
+
 private:
     union DomainValue
     {
@@ -139,6 +143,8 @@ private:
     void countPackets();
 
     DomainValue numberToDomainValue(const NumberPtr& number);
+
+    static std::atomic<EmptyDequeueHook> emptyDequeueHook;
 
     PacketNode* acquireNode();
     static PacketNode* reverseChain(PacketNode* chain);
