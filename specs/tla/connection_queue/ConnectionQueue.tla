@@ -31,14 +31,14 @@ variables
 fair process (Producer = "producer")
 variables i = Seed, wasEmpty = FALSE;
 {
-p_enter:    \* connection_impl.cpp:102 (latch: connection_impl.cpp:157)
+p_enter:    \* connection_impl.cpp:109 (latch: connection_impl.cpp:164)
     while (i <= N)
     {
         activeOps := activeOps + 1;
         sent := sent \cup {i};
         if (i = Seed)
             latched := TRUE;
-p_closed:   \* connection_impl.cpp:105-110
+p_closed:   \* connection_impl.cpp:112-117
         if (closedFlag)
         {
             dropped := dropped \cup {i};
@@ -47,14 +47,14 @@ p_closed:   \* connection_impl.cpp:105-110
         }
         else
         {
-p_push:     \* connection_impl.cpp:112-116
+p_push:     \* connection_impl.cpp:119-123
             inbox := Append(inbox, i);
-p_xchg:     \* connection_impl.cpp:118
+p_xchg:     \* connection_impl.cpp:125
             wasEmpty := queueEmptyFlag;
             queueEmptyFlag := FALSE;
-p_exit:     \* connection_impl.cpp:120
+p_exit:     \* connection_impl.cpp:127
             activeOps := activeOps - 1;
-p_notify:   \* connection_impl.cpp:173; seed: signal_impl.h:984-991, input_port_impl.h:451-489; data: input_port_impl.h:433-439
+p_notify:   \* connection_impl.cpp:180; seed: signal_impl.h:984-991, input_port_impl.h:451-489; data: input_port_impl.h:433-439
             if (i = Seed \/ wasEmpty)
                 tasks := tasks + 1;
             if (i = Seed)
@@ -73,27 +73,27 @@ w_wait:     \* input_port_impl.h:180-184 (task scheduled at input_port_impl.h:41
 w_lock:     \* scaling_fb_impl.cpp:188
     await ~locked;
     locked := TRUE;
-w_enter:    \* connection_impl.cpp:345
+w_enter:    \* connection_impl.cpp:352
     while (TRUE)
     {
         activeOps := activeOps + 1;
-w_closed:   \* connection_impl.cpp:348-349, 360-363
+w_closed:   \* connection_impl.cpp:355-356, 367-370
         if (closedFlag)
         {
             activeOps := activeOps - 1;
             goto w_unlock;
         };
-w_front:    \* connection_impl.cpp:289-293
+w_front:    \* connection_impl.cpp:296-300
         if (pendingFront # NoPacket)
         {
             behindFront := Range(pkts) \cup Range(inbox);
             pkts := <<pendingFront>> \o pkts;
             pendingFront := NoPacket;
         };
-w_drain:    \* connection_impl.cpp:297
+w_drain:    \* connection_impl.cpp:304
         pkts := pkts \o inbox;
         inbox := <<>>;
-w_check:    \* connection_impl.cpp:367-376
+w_check:    \* connection_impl.cpp:374-385
         if (pkts = <<>>)
         {
             queueEmptyFlag := TRUE;
@@ -113,12 +113,12 @@ w_check:    \* connection_impl.cpp:367-376
                 result := "stop";
             };
         };
-w_exit:     \* connection_impl.cpp:352
+w_exit:     \* connection_impl.cpp:359
         activeOps := activeOps - 1;
         if (result # "packet")
             goto w_unlock;
     };
-w_recheck:  \* proposed fix after connection_impl.cpp:367-369: re-read the inbox
+w_recheck:  \* proposed fix after connection_impl.cpp:374-378: re-read the inbox
     if (inbox = <<>>)
         goto w_exit;
 w_reclaim:  \* proposed fix: queueEmptyFlag.exchange(false); TRUE reclaims the notification
@@ -138,18 +138,18 @@ fair process (FrontSetter \in (IF FrontDescriptor THEN {"front"} ELSE {}))
 {
 f_wait:     \* input_port_impl.h:496-499, 678
     await latched;
-f_enter:    \* connection_impl.cpp:894
+f_enter:    \* connection_impl.cpp:903
     activeOps := activeOps + 1;
-f_closed:   \* connection_impl.cpp:895-896
+f_closed:   \* connection_impl.cpp:904-905
     if (closedFlag)
     {
         activeOps := activeOps - 1;
         goto Done;
     };
-f_set:      \* connection_impl.cpp:900
+f_set:      \* connection_impl.cpp:909
     pendingFront := FrontPkt;
     sent := sent \cup {FrontPkt};
-f_exit:     \* connection_impl.cpp:902
+f_exit:     \* connection_impl.cpp:911
     activeOps := activeOps - 1;
 }
 
@@ -157,11 +157,11 @@ fair process (Closer \in (IF Close THEN {"closer"} ELSE {}))
 {
 cl_wait:    \* signal_impl.h:1114-1126, 1295
     await published;
-cl_set:     \* connection_impl.cpp:645
+cl_set:     \* connection_impl.cpp:654
     closedFlag := TRUE;
-cl_idle:    \* connection_impl.cpp:646
+cl_idle:    \* connection_impl.cpp:655
     await activeOps = 0;
-cl_drop:    \* connection_impl.cpp:648-653
+cl_drop:    \* connection_impl.cpp:657-662
     dropped := dropped \cup Range(inbox) \cup Range(pkts)
                        \cup (IF pendingFront # NoPacket THEN {pendingFront} ELSE {});
     inbox := <<>>;

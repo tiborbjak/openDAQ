@@ -1,7 +1,7 @@
 # Connection queue model
 
 A PlusCal model of the lock-free packet queue in `ConnectionImpl` (`core/opendaq/signal/src/connection_impl.cpp`), checked with TLC.
-Line references are to `ae44f9bfa`. The facts the model rests on are in `model-notes.md`.
+Line references are to the code next to this spec; `check_refs.py` checks them. The facts the model rests on are in `model-notes.md`.
 
 ## Scope
 
@@ -23,9 +23,9 @@ Left out:
 - The SameThread and Scheduler notification modes. They notify on every enqueue.
 - `setDescriptor` racing `sendPacket` on `nodeCache`. That's a memory-safety issue, not an interleaving one.
 - More than one producer, and more than one `enqueueLastDescriptor` call.
-- Data packets dropped on an inactive port (connection_impl.cpp:145-150).
-- Memory ordering. TLC assumes sequential consistency, and the code doesn't use seq_cst everywhere: the flag store at :369 is a release store, the tracker exit is a release `fetch_sub`, and the load at :112 is relaxed.
-  SC is still faithful for the current code. The flag's only reader is the exchange at :118, and the inbox's only reader is the exchange at :297. A read-modify-write always reads the latest value.
+- Data packets dropped on an inactive port (connection_impl.cpp:152-157).
+- Memory ordering. TLC assumes sequential consistency, and the code doesn't use seq_cst everywhere: the flag store at :378 is a release store, the tracker exit is a release `fetch_sub`, and the load at :119 is relaxed.
+  SC is still faithful for the current code. The flag's only reader is the exchange at :125, and the inbox's only reader is the exchange at :304. A read-modify-write always reads the latest value.
   The fix below changes that; see *The fix*.
 
 ## Running
@@ -154,21 +154,21 @@ The window:
 
 | State | Process | Label | Code | Change |
 |---|---|---|---|---|
-| 33 | w1 | `w_drain` | connection_impl.cpp:297 | Takes the empty inbox: `pkts = <<>>`. |
-| 34 | producer | `p_push` | connection_impl.cpp:112-116 | `inbox = <<2>>`. |
-| 35 | producer | `p_xchg` | connection_impl.cpp:118 | The exchange reads `queueEmptyFlag = FALSE`, so `wasEmpty = FALSE`. |
-| 36 | w1 | `w_check` | connection_impl.cpp:367-369 | `pkts` is empty: `queueEmptyFlag = TRUE`. |
+| 33 | w1 | `w_drain` | connection_impl.cpp:304 | Takes the empty inbox: `pkts = <<>>`. |
+| 34 | producer | `p_push` | connection_impl.cpp:119-123 | `inbox = <<2>>`. |
+| 35 | producer | `p_xchg` | connection_impl.cpp:125 | The exchange reads `queueEmptyFlag = FALSE`, so `wasEmpty = FALSE`. |
+| 36 | w1 | `w_check` | connection_impl.cpp:374-378 | `pkts` is empty: `queueEmptyFlag = TRUE`. |
 
 After that, the producer doesn't notify because `wasEmpty` is false (input_port_impl.h:435-436), and it is done. `w1` returns null from `dequeue` and releases the lock (scaling_fb_impl.cpp:218).
 The steps after the window can come in a different order between TLC runs. Liveness counterexamples vary, and only the window matters.
 
 End state: `inbox = <<2>>`, `queueEmptyFlag = TRUE`, `tasks = 0`, the lock free.
 Packet 2 stays in the inbox until the next enqueue: that exchange reads `true` and schedules a task.
-The flag store at :369 runs after the drain at :297 as a separate step, so a push in between is lost.
+The flag store at :378 runs after the drain at :304 as a separate step, so a push in between is lost.
 
 ## The fix
 
-`FixFlag` models a proposed change to the empty branch of `dequeue` (connection_impl.cpp:367-369):
+`FixFlag` models a proposed change to the empty branch of `dequeue` (connection_impl.cpp:374-378):
 - After `queueEmptyFlag.store(true)`, re-read the inbox.
 - If it's non-empty and `queueEmptyFlag.exchange(false)` reads `true`, the consumer has reclaimed the notification and drains again.
 - If the exchange reads `false`, a producer took the flag after the store and will notify, so `dequeue` returns null.
@@ -177,16 +177,16 @@ With the fix, TLC finds no lost wakeup at these bounds.
 It doesn't cover the early-exit stall or the front descriptor.
 The exchange only saves a redundant task: draining again without it is also correct.
 
-Memory ordering: the flag store and the inbox re-read form the store-buffering pattern with the producer's CAS (:116) and exchange (:118). All four accesses need seq_cst, or seq_cst fences; release on the CAS isn't enough. TLC assumes sequential consistency and can't check that.
+Memory ordering: the flag store and the inbox re-read form the store-buffering pattern with the producer's CAS (:123) and exchange (:125). All four accesses need seq_cst, or seq_cst fences; release on the CAS isn't enough. TLC assumes sequential consistency and can't check that.
 
 ## The early-exit stall
 
 A consumer that leaves its `dequeue` loop before `dequeue` returns null leaves `queueEmptyFlag` false. Later enqueues then never notify.
 These causes predate #1259: the function block throws while processing a packet, or the consumer uses `dequeueAll` or `dequeueUpTo` and doesn't call `dequeue` until it's empty.
-This one is new with #1259: a gap-check throw inside `drainInbox` (connection_impl.cpp:325-330).
+This one is new with #1259: a gap-check throw inside `drainInbox` (connection_impl.cpp:332-337).
 
 ## The front descriptor
 
-`enqueueLastDescriptor` sets `pendingFrontDescriptor` but never notifies or touches the flag (connection_impl.cpp:894-902).
+`enqueueLastDescriptor` sets `pendingFrontDescriptor` but never notifies or touches the flag (connection_impl.cpp:903-911).
 If the queue is idle, the descriptor waits until the next enqueue or the next `dequeue` call, so `FrontDelivered` fails.
 This is treated as by design for now. It's not confirmed whether the code intends it.
