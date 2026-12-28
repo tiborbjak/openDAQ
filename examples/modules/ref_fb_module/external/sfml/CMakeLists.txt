@@ -40,3 +40,18 @@ foreach(TARGET_NAME ${SFML_TAGETS})
         target_compile_options(${TARGET_NAME} PRIVATE -Wno-error=sign-conversion)
     endif()
 endforeach()
+
+# Unity builds of SFML are not verified on other platforms
+if (sfml_FETCHED AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Defines a checkEvent() function, like ClipboardImpl.cpp
+    get_target_property(SFML_WINDOW_SOURCE_DIR sfml-window SOURCE_DIR)
+    set_source_files_properties("${SFML_WINDOW_SOURCE_DIR}/Unix/WindowImplX11.cpp"
+        TARGET_DIRECTORY sfml-window
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+    )
+
+    # Large enough for a single unity file per target
+    foreach(TARGET_NAME sfml-graphics sfml-window sfml-system)
+        opendaq_target_unity_libs(${TARGET_NAME} BATCH_SIZE 40)
+    endforeach()
+endif()

@@ -470,6 +470,11 @@ add_compile_options(
 
 if (DEFINED LT_MODULES_SOURCE_DIR)
     add_subdirectory("${LT_MODULES_SOURCE_DIR}" "${LT_MODULES_BINARY_DIR}")
+
+    # Unity builds of ws-streaming are not verified on other platforms
+    if (TARGET ws-streaming AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        opendaq_target_unity_libs(ws-streaming BATCH_SIZE 8)
+    endif()
 endif()
 
 if (DEFINED OPCUA_MODULES_SOURCE_DIR)
