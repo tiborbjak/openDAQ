@@ -7,8 +7,8 @@ message(STATUS "Import functions and macro from opendaq-cmake-utils repo")
 include(FetchContent)
 FetchContent_Declare(
     opendaq-cmake-utils
-    GIT_REPOSITORY  https://github.com/openDAQ/opendaq-cmake-utils.git
-    GIT_TAG         v1.2.0
+    GIT_REPOSITORY  https://github.com/tiborbjak/opendaq-cmake-utils.git
+    GIT_TAG         cc1136a1dc24d4e8a39053c58a97a612052dff92
     GIT_PROGRESS    ON
 )
 FetchContent_MakeAvailable(opendaq-cmake-utils)
