@@ -96,7 +96,7 @@ jobs:
           },
           {
             "match-jobs": ["manylinux*"],
-            "cache-variables": {"Python_EXECUTABLE": "/opt/python/cp315-cp315/bin/python"}
+            "cache-variables": {"Python_EXECUTABLE": "/opt/python/cp315-cp315/bin/python", "OPENDAQ_OPTIMIZE_TESTS": true}
           },
           {
             "match-jobs": ["macos-*"],

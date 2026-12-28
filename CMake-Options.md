@@ -54,6 +54,7 @@ The following options might be used to customize the build passing them in the *
 |-|-|-|-|-|
 | `OPENDAQ_ENABLE_TESTS` | Bool | `ON` | Enable testing | Requires `OPENDAQ_ENABLE_TEST_UTILS` to be ON |
 | `OPENDAQ_ENABLE_TEST_UTILS` | Bool | `ON` | Enable testing utils library | - |
+| `OPENDAQ_OPTIMIZE_TESTS` | Bool | `OFF` | Optimize test executables and mocks like the rest of an optimized build.<br>When OFF, they are compiled with `-O0`, which builds much faster. The regression tests are always optimized | Only relevant if `OPENDAQ_ENABLE_TESTS` is ON, for build types other than Debug and compilers other than MSVC |
 | `OPENDAQ_ENABLE_OPTIONAL_TESTS` | Bool | `OFF` | Enable optional (debugging) tests.<Br>When the option value is OFF, all test fixtures defined as `TEST_F_OPTIONAL` are disabled by adding the `DISABLED_` prefix to the test fixture name.  | - |
 | `OPENDAQ_ENABLE_COVERAGE` | Bool | `OFF` | Enable code coverage in testing | Only relevant if `OPENDAQ_ENABLE_TESTS` is ON.<Br>Coverage supported only for GCC, G++ and MSVC |
 | `OPENDAQ_ENABLE_REGRESSION_TESTS` | Bool | `OFF` | Enable protocol level regression testing framework, that runs as a part of project's GitHub Actions. | Must be set OFF |

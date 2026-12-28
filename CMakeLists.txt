@@ -61,6 +61,7 @@ list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake
 )
 include(DeprecatedCommands)
 include(openDAQTestResources)
+include(openDAQTestOptimization)
 
 get_filename_component(PROJ_DIR ${PROJECT_SOURCE_DIR} REALPATH)
 
@@ -110,6 +111,7 @@ option(OPENDAQ_GENERATE_C_BINDINGS "Generate C bindings" OFF)
 
 # Testing and coverage options
 option(OPENDAQ_ENABLE_TESTS "Enable testing" ON)
+option(OPENDAQ_OPTIMIZE_TESTS "Optimize test code in optimized builds instead of compiling it with -O0" OFF)
 option(OPENDAQ_ENABLE_OPTIONAL_TESTS "Enable optional (debugging) tests" OFF)
 option(OPENDAQ_ENABLE_COVERAGE "Enable code coverage in testing" OFF)
 option(OPENDAQ_ENABLE_REGRESSION_TESTS "Enable regression testing" OFF)
@@ -493,6 +495,7 @@ add_subdirectory(simulator)
 
 if (OPENDAQ_ENABLE_TESTS)
     add_subdirectory(tests)
+    opendaq_directory_test_optimization("${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 if (NOT WIN32)
