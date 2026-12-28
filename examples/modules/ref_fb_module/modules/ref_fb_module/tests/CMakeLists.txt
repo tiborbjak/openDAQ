@@ -22,6 +22,11 @@ if (DAQMODULES_REF_FB_MODULE_ENABLE_RENDERER)
     target_compile_definitions(${TEST_APP} PRIVATE OPENDAQ_ENABLE_RENDERER)
 endif()
 
+# Exists only when the module is built together with openDAQ and its tests.
+if (TARGET test_logger)
+    opendaq_target_pch_reuse(${TEST_APP} test_logger)
+endif()
+
 add_test(NAME ${TEST_APP}
          COMMAND $<TARGET_FILE_NAME:${TEST_APP}>
          WORKING_DIRECTORY $<TARGET_FILE_DIR:${TEST_APP}>
