@@ -487,6 +487,11 @@ if (DEFINED OPCUA_MODULES_SOURCE_DIR)
         add_subdirectory("${OPCUA_MODULES_SOURCE_DIR}" "${OPCUA_MODULES_BINARY_DIR}")
         unset(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
     endif()
+
+    # The open62541 generators iterate over sets of strings, so their output depends on Python's hash seed
+    set_property(DIRECTORY "${OPCUA_MODULES_SOURCE_DIR}"
+                 PROPERTY RULE_LAUNCH_CUSTOM "\"${CMAKE_COMMAND}\" -E env PYTHONHASHSEED=0"
+    )
 endif()
 opendaq_lock_external_module_tests()
 
