@@ -79,6 +79,11 @@ endif()
 set(OPENDAQ_ENABLE_UNITY_LIBS ON CACHE BOOL "Unity builds for libraries")
 # A changed shared library is loaded at run time, so the executables and modules linking it need no relink.
 set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
+# Absolute paths in the generated unity files would make them miss in ccache in another worktree. Needs CMake 4.0.
+# Adds the top-level source directory to the include path, where a file named "version" would hide the standard header.
+if (PROJECT_IS_TOP_LEVEL AND NOT DEFINED CMAKE_UNITY_BUILD_RELOCATABLE)
+    set(CMAKE_UNITY_BUILD_RELOCATABLE ON)
+endif()
 opendaq_setup_common_build_options()
 opendaq_setup_project_specific_build_options(${SDK_OPTION_PREFIX})
 
