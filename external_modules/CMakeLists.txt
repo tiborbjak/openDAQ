@@ -53,7 +53,17 @@ if (OPENDAQ_ENABLE_WEBSOCKET_STREAMING AND (DAQMODULES_OPENDAQ_CLIENT_MODULE OR 
 
         FetchContent_MakeAvailable(LtStreamingModulesModern)
         
+        # The modules don't use Boost.ProgramOptions and use only headers of Boost.Serialization, so neither has to be compiled.
+        get_property(PREVIOUS_BOOST_COMPONENTS GLOBAL PROPERTY OPENDAQ_REQUIRED_BOOST_COMPONENTS)
         include("${ltstreamingmodulesmodern_SOURCE_DIR}/external/boost/Boost.cmake" OPTIONAL)
+        get_property(BOOST_COMPONENTS GLOBAL PROPERTY OPENDAQ_REQUIRED_BOOST_COMPONENTS)
+        foreach(BOOST_COMPONENT IN ITEMS program_options serialization)
+            if (NOT BOOST_COMPONENT IN_LIST PREVIOUS_BOOST_COMPONENTS)
+                list(REMOVE_ITEM BOOST_COMPONENTS ${BOOST_COMPONENT})
+            endif()
+        endforeach()
+        set_property(GLOBAL PROPERTY OPENDAQ_REQUIRED_BOOST_COMPONENTS "${BOOST_COMPONENTS}")
+
         set(LT_MODULES_SOURCE_DIR ${ltstreamingmodulesmodern_SOURCE_DIR} PARENT_SCOPE)
         set(LT_MODULES_BINARY_DIR ${ltstreamingmodulesmodern_BINARY_DIR} PARENT_SCOPE)
     endif()

@@ -5,9 +5,7 @@ opendaq_append_required_boost_components(
     asio
     beast
     dll
-    program_options
     uuid
-    locale
     align
     lockfree
 )
@@ -31,7 +29,6 @@ if(DAQMODULES_PARQUET_RECORDER_MODULE)
         detail
         function
         iterator
-        locale
         mpl
         numeric_conversion
         preprocessor
